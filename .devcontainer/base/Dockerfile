@@ -168,19 +168,26 @@ RUN git clone --recursive --depth 1 --branch ${NGHTTP2_VERSION} https://github.c
 # two cannot be linked into one binary: which one a build uses is a compile-time decision.
 #
 # 'make -C lib install', not 'make install': the latter also installs doc/'s nghttp.1, nghttpd.1,
-# nghttpx.1 and h2load.1, overwriting v1's man pages even though --enable-lib-only builds none of
-# those programs. lib/ has the headers, the libraries and the .pc file, which is all we want.
+# nghttpx.1 and h2load.1, overwriting v1's man pages. lib/ has the headers, the libraries and the
+# .pc file. Of the programs, only nghttpd, as nghttpd-v2 next to v1's nghttpd: scripts/bench.sh -2
+# runs it as the reference for the HTTP/2 rows over v2, as it does v1's for the others. No HTTP/3,
+# which nghttpd does not serve. 'make -C tests check', not 'make check': with the applications
+# enabled, the latter also builds nghttpx's unit tests, which GCC 14 cannot compile (they
+# std::format a std::vector); tests/ is the library's suite, all that 'make check' ran before.
 #
 # Of the submodules, lib/sfparse is part of the library and tests/munit is what 'make check'
-# needs; the rest (mruby, neverbleed, urlparse) belong to the applications.
+# needs; urlparse and neverbleed belong to the applications, mruby to nghttpx only.
 #
 ARG NGHTTP2_V2_VERSION=v0.2.0
 RUN git clone --depth 1 --branch ${NGHTTP2_V2_VERSION} https://github.com/nghttp2/nghttp2-v2.git && \
     cd nghttp2-v2 && \
-    git submodule update --init --recursive lib/sfparse tests/munit && \
+    git submodule update --init --recursive lib/sfparse tests/munit third-party/urlparse \
+        third-party/neverbleed && \
     autoreconf -i && \
-    ./configure --prefix=/usr/local --enable-lib-only && \
-    make -j$(nproc) check && make -C lib install && \
+    ./configure --prefix=/usr/local --enable-app --program-suffix=-v2 CC=clang && \
+    make -j$(nproc) -C lib && make -j$(nproc) -C tests check && make -C lib install && \
+    make -j$(nproc) -C third-party && make -j$(nproc) -C src nghttpd && \
+    make -C src install-binPROGRAMS bin_PROGRAMS=nghttpd && \
     cd .. && rm -rf nghttp2-v2 && \
     ldconfig
 
