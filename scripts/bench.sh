@@ -16,7 +16,11 @@
 # With -2 the builds over nghttp2 version 2, the rewrite, run an HTTP/2 row each as well:
 # build-h2v2-release/ (ASIO) and build-corosio-h2v2-release/ (COROSIO), both on OpenSSL again, so
 # that the HTTP/2 library is all that differs from the nghttp2 row of the same runtime. Only
-# HTTP/2 -- their HTTP/1.1 and HTTP/3 are the same backends as the other rows'.
+# HTTP/2 -- their HTTP/1.1 and HTTP/3 are the same backends as the other rows'. nghttpd-v2, the
+# nghttpd of nghttp2 version 2, if it is on the PATH, then runs as their reference, the way nghttpd
+# does for version 1. The container has none: build it from nghttp2-v2 with --enable-app
+# --program-suffix=-v2, and install only src/'s nghttpd (make -C src install-binPROGRAMS
+# bin_PROGRAMS=nghttpd), as 'make install' overwrites version 1's man pages.
 #
 # On a terminal the runtimes and implementations are in colour, asio blue, corosio orange and
 # nghttpd grey, and so are the ratios that differ from asio by more than 5%, green or red.
@@ -35,10 +39,10 @@
 #   -p  port (default 18080)
 #   -u  request path (default /)
 #   -P  plaintext: HTTP/1.1 and HTTP/2 (prior knowledge) without TLS; no HTTP/3
-#   -2  also run the nghttp2 version 2 builds, for HTTP/2
+#   -2  also run the nghttp2 version 2 builds and nghttpd-v2, for HTTP/2
 #   -n  don't build the servers first (otherwise a missing tree is configured with
 #       scripts/configure.sh)
-#   -N  leave out nghttpd
+#   -N  leave out nghttpd and nghttpd-v2
 #   -v  print the command line that starts each server
 #
 # Run from anywhere; the servers are started in the repo root so they find their TLS material.
@@ -82,15 +86,16 @@ done
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-# A server here is one build, or nghttpd: what it is made of is in the columns of the table.
+# A server here is one build, or nghttpd of nghttp2 version 1 or 2 (the program of that name on the
+# PATH): what it is made of is in the columns of the table.
 declare -A trees=([asio]=build-openssl-release [corosio]=build-corosio-release
    [asio-h2v2]=build-h2v2-release [corosio-h2v2]=build-corosio-h2v2-release)
 declare -A program=([asio]=anyhttp [corosio]=anyhttp [asio-h2v2]=anyhttp [corosio-h2v2]=anyhttp
-   [nghttpd]=nghttpd)
+   [nghttpd]=nghttpd [nghttpd-v2]=nghttpd)
 declare -A runtime=([asio]=asio [corosio]=corosio [asio-h2v2]=asio [corosio-h2v2]=corosio
-   [nghttpd]=libev)
+   [nghttpd]=libev [nghttpd-v2]=libev)
 declare -A impl=([h1]=boost.http [h2]=nghttp2 [h3]=ngtcp2+nghttp3 [asio-h2v2,h2]=nghttp2v2
-   [corosio-h2v2,h2]=nghttp2v2)
+   [corosio-h2v2,h2]=nghttp2v2 [nghttpd-v2,h2]=nghttp2v2)
 
 # Prints the implementation of protocol $2 in server $1
 impl_of() {
@@ -133,15 +138,19 @@ protocols=(h1 h2 h3)
 servers=(asio corosio)
 ((h2v2)) && servers+=(asio-h2v2 corosio-h2v2)
 if ((nghttpd)); then
-   if command -v nghttpd >/dev/null; then
-      servers+=(nghttpd)
-   else
-      echo "warning: nghttpd is not on the PATH, leaving it out" >&2
-   fi
+   references=(nghttpd)
+   ((h2v2)) && references+=(nghttpd-v2)
+   for server in "${references[@]}"; do
+      if command -v "$server" >/dev/null; then
+         servers+=("$server")
+      else
+         echo "warning: $server is not on the PATH, leaving it out" >&2
+      fi
+   done
 fi
 
 for server in "${servers[@]}"; do
-   [[ -v trees[$server] ]] || continue # nghttpd comes from the PATH
+   [[ -v trees[$server] ]] || continue # nghttpd and nghttpd-v2 come from the PATH
    tree=${trees[$server]}
    if ((build)); then
       if [[ ! -e $tree/CMakeCache.txt ]]; then
@@ -185,8 +194,8 @@ stop_server() {
 }
 trap stop_server EXIT
 
-# Starts server $1 (a runtime or nghttpd) and waits until it listens: on TCP and UDP (on every thread
-# with -i), nghttpd on TCP. A failed bind() aborts quietly, and h2load would then measure whatever
+# Starts server $1 (a build, nghttpd or nghttpd-v2) and waits until it listens: on TCP and UDP (on
+# every thread with -i), nghttpd on TCP. A failed bind() aborts quietly, and h2load would then measure whatever
 # else owns the port.
 start_server() {
    local server=$1 log=$out/server-$1.log
@@ -197,11 +206,11 @@ start_server() {
       exit 1
    fi
    local cmd
-   if [[ $server == nghttpd ]]; then
+   if [[ $server == nghttpd* ]]; then
       local listen=("$port" pki/out/server-key.pem pki/out/server-chain.pem)
       [[ $scheme == http ]] && listen=(--no-tls "$port")
       # 1 MiB windows like anyhttp; 100 concurrent streams is the default of both
-      cmd=(nghttpd -n "$threads" -w 20 -W 20 -d "$docroot" "${listen[@]}")
+      cmd=("$server" -n "$threads" -w 20 -W 20 -d "$docroot" "${listen[@]}")
    else
       cmd=("${trees[$server]}/src/server" -p "$port" -t "$threads" "${independent[@]}")
    fi
@@ -215,7 +224,7 @@ start_server() {
    "${cmd[@]}" >"$log" 2>&1 &
    server_pid=$!
    for _ in $(seq 50); do
-      if [[ $server == nghttpd ]]; then
+      if [[ $server == nghttpd* ]]; then
          # nghttpd logs nothing when it comes up
          ss -Hltnp "sport = :$port" | grep -q "pid=$server_pid," && return 0
       else
@@ -224,7 +233,7 @@ start_server() {
       kill -0 "$server_pid" 2>/dev/null || break
       sleep 0.1
    done
-   echo "error: ${program[$server]} (${runtime[$server]}) did not come up on port $port, see $log" >&2
+   echo "error: $server did not come up on port $port, see $log" >&2
    exit 1
 }
 
@@ -246,7 +255,7 @@ for server in "${servers[@]}"; do
    start_server "$server"
    for proto in "${protocols[@]}"; do
       # nghttpd serves HTTP/2 only, and the h2v2 builds differ from the others only in HTTP/2
-      [[ $server == @(nghttpd|*-h2v2) && $proto != h2 ]] && continue
+      [[ $server == @(nghttpd*|*-h2v2) && $proto != h2 ]] && continue
       args=(-D "$duration" -c "$clients" -m "$streams" -t "$h2load_threads")
       case $proto in
       h1) args=(--h1 -D "$duration" -c "$clients" -m "$pipeline" -t "$h2load_threads") ;;
