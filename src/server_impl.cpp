@@ -48,6 +48,9 @@ static void destroy_on_its_executor(const std::shared_ptr<Session::Impl>& sessio
 
 // =================================================================================================
 
+/// How many ports the server tries for TCP and UDP both, with Config::port 0, see Server::Impl().
+static constexpr int max_udp_attempts = 10;
+
 Server::Impl::Impl(Executor executor, Config config)
    : config_(std::move(config)), executor_(std::move(executor)),
      tls_context_(make_server_tls_context(config_.tls_certificate_chain, config_.tls_private_key,
@@ -57,14 +60,33 @@ Server::Impl::Impl(Executor executor, Config config)
    mlogi("ctor");
    if (config_.use_strand && !multithreaded_runtime)
       throw std::invalid_argument("Config::use_strand: this runtime runs on one thread only");
-   const bool dual_stack = listen_tcp();
 
    //
    // HTTP/3 shares the endpoint the TCP acceptor is listening on, so it has to be set up after
-   // listen_tcp(): with port=0 the actual port is only known once the acceptor is bound.
+   // listen_tcp(): with port=0 the actual port is only known once the acceptor is bound. The kernel
+   // picks one that is free of TCP sockets, not of UDP ones, and a UDP socket on that port holds it
+   // against us -- on any address, when we listen on a wildcard one. So take another port then, as
+   // long as it is ours to pick.
    //
-   auto tcp_ep = io::local_endpoint(acceptor_);
-   quic_ = quic::make_quic_server(*this, UdpEndpoint{tcp_ep.address(), tcp_ep.port()}, dual_stack);
+   TcpEndpoint tcp_ep;
+   for (int attempt = 1;; ++attempt)
+   {
+      const bool dual_stack = listen_tcp();
+      tcp_ep = io::local_endpoint(acceptor_);
+      try
+      {
+         quic_ =
+            quic::make_quic_server(*this, UdpEndpoint{tcp_ep.address(), tcp_ep.port()}, dual_stack);
+         break;
+      }
+      catch (const system_error& ex)
+      {
+         if (config_.port != 0 || ex.code() != errc::address_in_use || attempt == max_udp_attempts)
+            throw;
+         mlogw("UDP port {} is taken, trying another one", tcp_ep.port());
+         io::close(acceptor_);
+      }
+   }
    quic_->add_application("h3", h3::make_http3_application(*this));
 
    //

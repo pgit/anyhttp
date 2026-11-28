@@ -32,8 +32,8 @@ struct Config
     */
    std::string listen_address = "*";
 
-   /// The port to listen on, for TCP and for HTTP/3 alike. Zero has the kernel pick one, see
-   /// \ref Server::local_endpoint.
+   /// The port to listen on, for TCP and for HTTP/3 alike. Zero has the kernel pick one that is
+   /// free for both, see \ref Server::local_endpoint.
    uint16_t port = 8080;
 
    /// Give every connection a strand of its own, for a server whose context runs on several

@@ -1,5 +1,10 @@
 #include "test_fixtures.hpp"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 using namespace testing;
 
 namespace http = boost::http;
@@ -159,6 +164,36 @@ TEST(ListenAddress, WHEN_it_is_not_an_address_THEN_constructor_throws)
    IoContext context;
    EXPECT_ANY_THROW(server::Server(context.get_executor(),
                                    server::Config{.listen_address = "localhost", .port = 0}));
+}
+
+//
+// With port 0, a server whose TCP port is taken over UDP takes another one for both, but a port
+// that was asked for is not the server's to change: that is an error, as it is for TCP.
+//
+TEST(ListenPort, WHEN_udp_port_is_taken_THEN_constructor_throws)
+{
+   const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+   ASSERT_GE(fd, 0);
+   sockaddr_in sin{
+      .sin_family = AF_INET, .sin_port = 0, .sin_addr = {htonl(0x7f000002)}, .sin_zero = {}};
+   ASSERT_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&sin), sizeof(sin)), 0);
+   socklen_t len = sizeof(sin);
+   ASSERT_EQ(::getsockname(fd, reinterpret_cast<sockaddr*>(&sin), &len), 0);
+   const uint16_t port = ntohs(sin.sin_port);
+
+   IoContext context;
+   error_code ec;
+   try
+   {
+      server::Server(context.get_executor(),
+                     server::Config{.listen_address = "127.0.0.2", .port = port});
+   }
+   catch (const system_error& ex)
+   {
+      ec = ex.code();
+   }
+   ::close(fd);
+   EXPECT_EQ(ec, errc::address_in_use) << ec.message();
 }
 
 // -------------------------------------------------------------------------------------------------
