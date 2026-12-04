@@ -1082,6 +1082,123 @@ TEST_P(OneStream, WHEN_limit_is_one_THEN_second_request_reports_would_block)
 
 // -------------------------------------------------------------------------------------------------
 
+namespace
+{
+
+/// Session::submit(), given up after \p timeout, the way each runtime does it, see test_quic.cpp.
+IoTask<client::Request> submit_within(Session& session, boost::urls::url url,
+                                      std::chrono::milliseconds timeout)
+{
+#if ANYHTTP_COROSIO
+   co_return co_await stop_after(timeout, session.submit(std::move(url)));
+#else
+   co_return co_await session.async_submit(std::move(url), {}, cancel_after(timeout, as_tuple));
+#endif
+}
+
+} // namespace
+
+//
+// What would_block is for is a caller that holds a request or a response the session needs it to
+// finish first. Once it holds none of them, HTTP/3 has nothing left to wait for but the peer's
+// MAX_STREAMS -- one round trip, see the test above -- and submit() waits for that rather than
+// reporting would_block.
+//
+TEST_P(OneStream, WHEN_nothing_is_held_THEN_next_request_waits_for_a_stream)
+{
+   if (GetParam() != Protocol::h3)
+      GTEST_SKIP() << "only HTTP/3 waits for its peer to allow another stream";
+
+   clientSession = [this](Session session) -> Task<void> {
+      for (const std::string body : {"first", "second", "third"})
+      {
+         auto [ec, request] = co_await submit_within(session, url.set_path("echo"), 2s);
+         EXPECT_FALSE(ec) << body << ": " << what(ec);
+         if (ec)
+            co_return;
+
+         check(co_await request.write_eof(make_buffer(body)));
+         auto response = check(co_await request.get_response());
+         EXPECT_EQ(co_await read(response), body);
+      } // the request and the response go here
+   };
+}
+
+//
+// HTTP/3's wait for MAX_STREAMS, given up: the server holds on to the one stream it allows, after
+// the client has let go of its request, and the submit() waiting is cancelled. The stream it
+// would have had stays free for the next one, once the server lets go.
+//
+TEST_P(OneStream, WHEN_submit_waiting_for_a_stream_is_cancelled_THEN_it_fails_and_takes_none)
+{
+   if (GetParam() != Protocol::h3)
+      GTEST_SKIP() << "only HTTP/3 waits for its peer to allow another stream";
+
+   requestHandler = [](server::Request request, server::Response response) -> Task<void> {
+      std::ignore = co_await read(request);
+      co_await sleep(200ms);
+      std::ignore = co_await response.submit(200, {});
+      std::ignore = co_await response.write_eof(make_buffer(""));
+   };
+
+   clientSession = [this](Session session) -> Task<void> {
+      {
+         auto request = check(co_await session.submit(url.set_path("custom")));
+         check(co_await request.write_eof(make_buffer(std::string("held"))));
+      } // let go of without its response: the server's end is what keeps the stream
+
+      auto [ec, none] = co_await submit_within(session, url.set_path("echo"), 50ms);
+      EXPECT_EQ(ec, errors::canceled) << what(ec);
+      EXPECT_FALSE(none);
+
+      auto [next_ec, request] = co_await submit_within(session, url.set_path("echo"), 2s);
+      EXPECT_FALSE(next_ec) << what(next_ec);
+      if (next_ec)
+         co_return;
+      const std::string body = "next";
+      check(co_await request.write_eof(make_buffer(body)));
+      auto response = check(co_await request.get_response());
+      EXPECT_EQ(co_await read(response), body);
+   };
+}
+
+//
+// And the same wait, ended by the session going away: the submit() learns that there will be no
+// stream any more.
+//
+TEST_P(OneStream, WHEN_session_ends_THEN_submit_waiting_for_a_stream_fails)
+{
+   if (GetParam() != Protocol::h3)
+      GTEST_SKIP() << "only HTTP/3 waits for its peer to allow another stream";
+
+   requestHandler = [](server::Request request, server::Response response) -> Task<void> {
+      std::ignore = co_await read(request);
+      co_await sleep(200ms);
+      std::ignore = co_await response.submit(200, {});
+      std::ignore = co_await response.write_eof(make_buffer(""));
+   };
+
+   clientSession = [this](Session session) -> Task<void> {
+      {
+         auto request = check(co_await session.submit(url.set_path("custom")));
+         check(co_await request.write_eof(make_buffer(std::string("held"))));
+      }
+
+      auto submit_second = [&]() -> Task<void> {
+         auto [ec, none] = co_await submit_within(session, url.set_path("echo"), 2s);
+         EXPECT_EQ(ec, errors::connection_aborted) << what(ec);
+         EXPECT_FALSE(none);
+      };
+      auto end_session = [&]() -> Task<void> {
+         co_await sleep(50ms);
+         std::ignore = co_await session.shutdown();
+      };
+      co_await when_both(submit_second(), end_session());
+   };
+}
+
+// -------------------------------------------------------------------------------------------------
+
 TEST_P(ClientAsync, WHEN_many_requests_are_made_THEN_all_are_answered_in_order)
 {
    clientSession = [this](Session session) -> Task<void> {

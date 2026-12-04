@@ -71,6 +71,11 @@ public:
     * limit of one: a request is in progress until it is \e complete, that is, until all of it,
     * header and body, has been written. See the page on concurrent requests.
     *
+    * The one wait there is: HTTP/3 learns that a stream has come free from the peer's
+    * MAX_STREAMS, one round trip after the stream closed. Where the caller holds no request or
+    * response of this session, so that there is nothing for it to finish, this waits for that
+    * rather than failing.
+    *
     * After a request could not be completed, an HTTP/1.1 session can't send any more requests,
     * and this fails with \c errors::connection_aborted.
     *

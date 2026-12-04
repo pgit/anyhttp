@@ -82,8 +82,11 @@ Two things to know about the slot a request occupies:
   request.
 * **In HTTP/3 it comes free one round trip late.** The credit for another stream is granted as the
   last one closes, and that ``MAX_STREAMS`` has to reach the client, so a ``submit()`` immediately
-  after reading a response may still report ``would_block``. Retrying it is what the contract asks
-  for anyway.
+  after reading a response may be too early. Where the caller still holds a request or a response
+  of the session, it reports ``would_block``, and retrying it is what the contract asks for anyway.
+  Where it holds none, there is nothing of the caller's to finish, only the peer's credit to wait
+  for, and ``submit()`` waits for it instead -- so a caller that lets go of each exchange before
+  the next one does not see ``would_block`` for this.
 
 Only the number is the peer's to choose. What to do when it is reached is anyhttp's, and the libraries
 do not agree: nghttp2 version 2 and ngtcp2 refuse the stream, which is reported as ``would_block``,

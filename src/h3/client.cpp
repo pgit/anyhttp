@@ -30,7 +30,9 @@
 #include <nghttp3/nghttp3.h>
 #include <ngtcp2/ngtcp2.h>
 
+#include <algorithm>
 #include <charconv>
+#include <deque>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -57,10 +59,48 @@ public:
 
    //
    // Opens a stream and puts the request headers on it before handing a client::Request back to
-   // the caller, see QuicApplication::async_submit().
+   // the caller, see QuicApplication::async_submit(). At the peer's limit, that is would_block --
+   // unless the caller holds no Request or Response of this session, and then it waits for the
+   // peer's MAX_STREAMS, see submit_waiters_.
    //
    void async_submit(SubmitHandler&& handler, std::string_view method, boost::urls::url url,
                      const Fields& headers) override;
+
+   int extend_max_local_streams_bidi(uint64_t max_streams) override;
+   void on_closed(error_code ec) override;
+
+private:
+   //
+   // A stream for the request, with its headers on it: would_block at the peer's limit, any other
+   // error for a request that could not be made.
+   //
+   results<client::Request> open_request(std::string_view method, const boost::urls::url& url,
+                                         const Fields& headers);
+
+   void serve_submit_waiters();
+   void cancel_submit(uint64_t token);
+
+   //
+   // The submits waiting for the peer's MAX_STREAMS, in the order they came. A stream comes free
+   // one round trip after the last one closed -- the peer grants the credit for another as it
+   // closes its end, and that has to reach us -- so a submit() right after a response has been
+   // read can be too early. Where the caller still holds a Request or a Response, that is
+   // would_block, as for HTTP/1.1 and HTTP/2: the caller may be the one who has to finish it, and
+   // waiting could deadlock. Where it holds none, there is nothing of the caller's to finish, only
+   // the peer's credit to wait for, and the submit waits for it here. The token tells a
+   // cancellation which one it is for, and that it is too late once it has gone.
+   //
+   struct SubmitWaiter
+   {
+      uint64_t token;
+      SubmitHandler handler;
+      std::string method;
+      boost::urls::url url;
+      Fields headers;
+   };
+   std::deque<SubmitWaiter> submit_waiters_;
+   uint64_t submit_tokens_ = 0;
+   error_code closed_ec_; // why the connection is over, once it is
 };
 
 } // namespace
@@ -319,48 +359,146 @@ std::shared_ptr<quic::QuicStream> Http3ClientApplication::make_stream(int64_t id
    return std::make_shared<Http3ClientStream>(*this, id);
 }
 
-void Http3ClientApplication::async_submit(SubmitHandler&& handler, std::string_view method,
-                                          boost::urls::url url, const Fields& headers)
+results<client::Request> Http3ClientApplication::open_request(std::string_view method,
+                                                              const boost::urls::url& url,
+                                                              const Fields& headers)
 {
    int64_t stream_id = -1;
    if (auto rv = ngtcp2_conn_open_bidi_stream(session_.conn(), &stream_id, nullptr); rv != 0)
    {
-      //
-      // The peer's stream limit is reached: there is no stream to put this request on until one of
-      // the requests in progress is finished, and the caller may well be the one who has to finish
-      // it, so waiting here could deadlock. That makes it would_block, the same answer HTTP/1.1
-      // gives for its limit of one, see Session::async_submit(). (Plain QUIC streams wait for
-      // this, see quic::Connection::async_open_stream(), and give would_block only when asked
-      // not to.)
-      //
       if (rv == NGTCP2_ERR_STREAM_ID_BLOCKED)
-      {
-         mlogd("async_submit: no stream available, peer's limit reached");
-         complete_immediately(std::move(handler), session_.get_executor(), errors::would_block,
-                              client::Request{nullptr});
-         return;
-      }
+         return {errors::would_block, client::Request{nullptr}};
 
       mloge("async_submit: ngtcp2_conn_open_bidi_stream: {}", ngtcp2_strerror(rv));
-      complete_immediately(std::move(handler), session_.get_executor(),
-                           make_error_code(errc::invalid_argument), client::Request{nullptr});
-      return;
+      return {make_error_code(errc::invalid_argument), client::Request{nullptr}};
    }
 
    auto* stream = static_cast<Http3ClientStream*>(session_.create_stream(stream_id));
    if (!stream->submit_request(method, url, headers))
    {
       session_.erase_stream(stream_id);
-      complete_immediately(std::move(handler), session_.get_executor(),
-                           make_error_code(errc::invalid_argument), client::Request{nullptr});
-      return;
+      return {make_error_code(errc::invalid_argument), client::Request{nullptr}};
    }
 
    logd("[{}] async_submit: new stream ID: {}", stream->log_prefix_, stream_id);
    session_.wake_write();
+   return {error_code{}, client::Request{std::make_unique<Http3ClientWriter>(*stream)}};
+}
 
-   complete(std::move(handler), session_.get_executor(), error_code{},
-            client::Request{std::make_unique<Http3ClientWriter>(*stream)});
+void Http3ClientApplication::async_submit(SubmitHandler&& handler, std::string_view method,
+                                          boost::urls::url url, const Fields& headers)
+{
+   //
+   // Right away where nobody waits before us and the peer allows another stream, and failing right
+   // away on a connection that is over -- which has nobody waiting any more, see on_closed().
+   //
+   if (closed_ec_)
+   {
+      complete_immediately(std::move(handler), session_.get_executor(), closed_ec_,
+                           client::Request{nullptr});
+      return;
+   }
+
+   if (submit_waiters_.empty())
+   {
+      auto [ec, request] = open_request(method, url, headers);
+      if (ec != errors::would_block)
+      {
+         complete_immediately(std::move(handler), session_.get_executor(), ec, std::move(request));
+         return;
+      }
+   }
+
+   //
+   // The peer's stream limit is reached. Where the caller holds a Request or a Response of this
+   // session, it may well be the one who has to finish it before there is room, so waiting here
+   // could deadlock: that makes it would_block, the same answer HTTP/1.1 gives for its limit of
+   // one, see Session::async_submit().
+   //
+   if (session_.has_attached_streams())
+   {
+      mlogd("async_submit: no stream available, peer's limit reached");
+      complete_immediately(std::move(handler), session_.get_executor(), errors::would_block,
+                           client::Request{nullptr});
+      return;
+   }
+
+   //
+   // Where it holds none, all there is to wait for is the peer's MAX_STREAMS, see
+   // extend_max_local_streams_bidi(). The connection may be gone by the time a cancellation
+   // comes, and the token tells whether this submit is still waiting then.
+   //
+   mlogd("async_submit: at the peer's limit, nothing held, {} waiting before",
+         submit_waiters_.size());
+   const auto token = ++submit_tokens_;
+   on_cancel(handler, [weak = session_.weak_from_this(), token] {
+      if (auto self = std::static_pointer_cast<quic::QuicSession>(weak.lock()))
+         static_cast<Http3ClientApplication*>(self->application())->cancel_submit(token);
+   });
+   submit_waiters_.push_back({.token = token,
+                              .handler = std::move(handler),
+                              .method = std::string(method),
+                              .url = std::move(url),
+                              .headers = headers});
+}
+
+int Http3ClientApplication::extend_max_local_streams_bidi(uint64_t max_streams)
+{
+   mlogd("peer allows {} streams of ours in all, {} submits waiting", max_streams,
+         submit_waiters_.size());
+   serve_submit_waiters();
+   return 0;
+}
+
+void Http3ClientApplication::serve_submit_waiters()
+{
+   while (!submit_waiters_.empty())
+   {
+      auto& waiter = submit_waiters_.front();
+      if (!waiter.handler)
+      {
+         submit_waiters_.pop_front(); // nobody left to give a stream to
+         continue;
+      }
+
+      auto [ec, request] = open_request(waiter.method, waiter.url, waiter.headers);
+      if (ec == errors::would_block)
+         return; // until the peer allows another one
+
+      auto handler = std::move(waiter.handler);
+      submit_waiters_.pop_front();
+      // posted: this is reached from inside ngtcp2
+      complete(std::move(handler), session_.get_executor(), ec, std::move(request));
+   }
+}
+
+void Http3ClientApplication::cancel_submit(uint64_t token)
+{
+   auto it = std::ranges::find(submit_waiters_, token, &SubmitWaiter::token);
+   if (it == submit_waiters_.end())
+      return; // it has its stream already, or failed with the connection
+
+   mlogd("async_submit: cancelled");
+   auto handler = std::move(it->handler);
+   submit_waiters_.erase(it);
+   complete(std::move(handler), session_.get_executor(), errors::canceled,
+            client::Request{nullptr});
+}
+
+void Http3ClientApplication::on_closed(error_code ec)
+{
+   if (closed_ec_)
+      return;
+
+   //
+   // The submits waiting learn that the peer will allow no stream any more.
+   //
+   mlogd("closed: {}, {} submits waiting", ec.message(), submit_waiters_.size());
+   closed_ec_ = errors::connection_aborted;
+   for (auto& waiter : std::exchange(submit_waiters_, {}))
+      if (waiter.handler)
+         complete(std::move(waiter.handler), session_.get_executor(), closed_ec_,
+                  client::Request{nullptr});
 }
 
 // =================================================================================================
