@@ -15,6 +15,7 @@
 
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <chrono>
@@ -100,6 +101,13 @@ std::shared_ptr<QuicStream> QuicSession::find_stream(int64_t id)
 {
    auto it = streams_.find(id);
    return it == streams_.end() ? nullptr : it->second;
+}
+
+bool QuicSession::has_attached_streams() const noexcept
+{
+   return std::ranges::any_of(streams_, [](const auto& entry) {
+      return entry.second->reader != nullptr || entry.second->writer != nullptr;
+   });
 }
 
 QuicStream* QuicSession::create_stream(int64_t id)

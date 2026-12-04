@@ -89,6 +89,10 @@ public:
    QuicStream* create_stream(int64_t id);
    void erase_stream(int64_t id);
 
+   /// Whether a reader or a writer is attached to any of the streams: whether somebody holds a
+   /// Request or a Response of this session (or a plain stream) that they may still have to finish.
+   bool has_attached_streams() const noexcept;
+
    //
    // Grants the peer more *stream*-level send credit for `n` bytes just delivered to the
    // application. Deliberately not called as data arrives -- only once a stream actually hands
