@@ -222,7 +222,7 @@ the h3 write path also run under ASAN. From step 5 on, COROSIO's own tests must 
 8. Later: threads in COROSIO; `client_main` for COROSIO (*done 2026-11-06*, on `Task`,
    `launch()` and `when_both()` like the server); upstream issues for corosio
    (`openssl_stream` on AWS-LC, the read on an error event, the reactor's use-after-free with
-   threads, and a TLS read that flushes what an earlier write left behind and fails with what that
+   threads -- since fixed upstream, see below -- and a TLS read that flushes what an earlier write left behind and fails with what that
    fails with: over TLS, a response that has already arrived can not be read once a write has
    failed, `driver_read_some()` in corosio's `engine_driver.hpp`. An HTTP/1.1 client that is still
    uploading when the server responds and closes loses that response, which ASIO does not.
@@ -258,7 +258,11 @@ the h3 write path also run under ASAN. From step 5 on, COROSIO's own tests must 
 
    The fixtures take `MULTITHREADED` (also from the compiler's command line); `build-corosio-tsan/`
    is built with it. Findings:
-   - **corosio's epoll reactor has a use-after-free with more than one thread in `run()`.**
+   - **corosio's epoll reactor had a use-after-free with more than one thread in `run()`**
+     (*fixed upstream*: gone at corosio `6c1c983`, 2026-12-04, where
+     `corosio_issue_reactor_uaf` completes under ASAN and TSAN and the threaded suite in
+     `build-corosio-tsan/` has no reports at all. Presumably since `8efad531`, 2026-10-16, which
+     recycles socket implementations through pools instead of freeing them.)
      `epoll_scheduler::run_task()` dereferences each event's `reactor_descriptor_state*` after
      `epoll_wait()`, without the lock. `reactor_socket_service::destroy()` on another thread
      closes and frees the socket meanwhile; `close_socket()` pins the impl through `impl_ref_`
@@ -268,7 +272,7 @@ the h3 write path also run under ASAN. From step 5 on, COROSIO's own tests must 
      The full suite under ASAN, threaded, stays clean: the window is narrow. Not filed yet.
    - TSAN also reports the `enabled` flag of a descriptor's mutex, written by
      `register_descriptor()` and read by the thread that gets its first event: ordered by
-     `epoll_ctl()`/`epoll_wait()`, which TSAN cannot see.
+     `epoll_ctl()`/`epoll_wait()`, which TSAN cannot see. No longer reported at `6c1c983`.
    - `WHEN_server_session_is_gone_THEN_*` (HTTP/3) hang threaded: the client drops its session
      right after `write_eof()`, and ngtcp2 still holds the request back until the server's next
      packet, so the CONNECTION_CLOSE abandons it. Single-threaded, the server's packet happens to

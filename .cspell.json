@@ -5,6 +5,7 @@
         "anyhttp",
         "ASAN",
         "ASIO",
+        "AUTOBRIEF",
         "autotuning",
         "AWSLC",
         "BINDIR",
@@ -26,6 +27,7 @@
         "doxygen",
         "ECDH",
         "Eisenlohr",
+        "endcond",
         "endforeach",
         "epoll",
         "gencert",
@@ -94,6 +96,7 @@
         "toctree",
         "TSAN",
         "UBSAN",
+        "venv",
         "WOULDBLOCK",
         "zstd"
     ],

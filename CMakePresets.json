@@ -239,7 +239,7 @@
         {
             "name": "build-corosio-tsan",
             "displayName": "COROSIO, ThreadSanitizer, multithreaded",
-            "description": "MULTITHREADED makes the fixtures run the tests on all cores, a strand per connection. Expect reports inside corosio's epoll reactor; one with an anyhttp frame at the racing access is ours",
+            "description": "MULTITHREADED makes the fixtures run the tests on all cores, a strand per connection. Runs clean; a report with an anyhttp frame at the racing access is ours",
             "inherits": [
                 "clang",
                 "corosio",

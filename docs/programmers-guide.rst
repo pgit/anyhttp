@@ -457,9 +457,6 @@ Either way, a :cpp:class:`Session` and everything it gives out are to be used on
 The ``server`` program does both, see ``--threads`` and ``--independent`` in
 :src:`src/apps/server_main.cpp`.
 
-On Corosio, one context on several threads has a use-after-free in its reactor, whose window is
-narrow but real, see step 8 of :src:`docs/corosio-port-plan.md`.
-
 Logging
 ^^^^^^^
 

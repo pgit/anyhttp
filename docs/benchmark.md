@@ -333,8 +333,8 @@ Scaling across independent contexts, h2 (`h2load -D 6 -c 32 -m 10 -t 4`, req/s):
   state between corosio/capy contexts is a suspect: the independent profile shows
   `recycling_memory_resource::deallocate_slow` and lock waits that the shared one hardly does,
   but at about 2% together they don't explain it.
-- **The independent model doesn't trigger the corosio reactor's use-after-free.** That bug needs
-  more than one thread in the same context's `run()`, see
+- **The independent model didn't trigger the corosio reactor's use-after-free**, since fixed
+  upstream. That bug needed more than one thread in the same context's `run()`, see
   [below](#corosio-epoll-reactor-use-after-free-with-several-threads).
 
 ### Limitations of the independent model
@@ -518,6 +518,11 @@ nghttp3-corosio, not in anyhttp.
 
 ### corosio: epoll reactor use-after-free with several threads
 
+*Fixed upstream.* At corosio `6c1c983` (2026-12-04) the reproducer below completes every time,
+on 4 and 16 threads, in Release and under ASAN and TSAN. Presumably fixed since `8efad531`
+(2026-10-16), which recycles socket implementations through pools and holds them by counted
+references instead of freeing them. What follows is the bug as it was, up to `0a387cb`.
+
 With more than one thread in a corosio context's `run()`, `epoll_scheduler::run_task()` takes each
 event's `reactor_descriptor_state*` from `epoll_wait()` and calls `add_ready_events()` on it
 without its lock. That state lives in the socket's implementation. A socket destroyed on another
@@ -537,8 +542,8 @@ build-corosio-release/src/corosio_issue_reactor_uaf 1  # always completes
 
 Without a sanitizer most runs stall part way, presumably because the stale event lands on the
 next socket allocated at the same address and its write never completes. For a server that means
-connections that hang, not a crash. Not filed upstream yet. The independent model (one thread per
-context) avoids it.
+connections that hang, not a crash. It was never filed upstream. The independent model (one thread
+per context) avoided it.
 
 ### ASIO HTTP/1.1: shutdown hangs after pipelined requests
 

@@ -1,6 +1,9 @@
 //
-// corosio: heap-use-after-free in the epoll reactor with more than one thread in run() (not filed
-// yet; corosio 6a3eed46, still in 0a387cb).
+// corosio: heap-use-after-free in the epoll reactor with more than one thread in run() (corosio
+// 6a3eed46, still in 0a387cb; never filed). Gone at 6c1c983 (2026-12-04): this completes on 4 and
+// 16 threads, under ASAN and TSAN as well. Presumably since 8efad531 (2026-10-16), which recycles
+// socket implementations through pools and holds them by counted object_refs instead of freeing
+// them. What follows describes the bug as it was.
 //
 // epoll_scheduler::run_task() takes each event's reactor_descriptor_state* from epoll_wait() and
 // calls add_ready_events() on it, then sets is_enqueued_, without holding the descriptor's mutex.
