@@ -38,7 +38,7 @@ list(POP_FRONT anyhttp_http_patch_command) # the first COMMAND is PATCH_COMMAND 
 
 FetchContent_Declare(http
     GIT_REPOSITORY https://github.com/cppalliance/http.git
-    GIT_TAG 1f58e9791afd6c7351805f3074d4d3bbff8189f9
+    GIT_TAG 7d87344e71e07026f703dcf833fb9cf731ad1667
     PATCH_COMMAND ${anyhttp_http_patch_command}
     SOURCE_SUBDIR do-not-add-upstream-cmake
     EXCLUDE_FROM_ALL)
