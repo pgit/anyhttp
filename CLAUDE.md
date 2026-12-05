@@ -35,11 +35,11 @@ not `build-release/`: `scripts/bench.sh` runs the two side by side (`-P` for pla
 server threads).
 
 `build-corosio-tsan/` is COROSIO under TSAN with `-DMULTITHREADED` in `CMAKE_CXX_FLAGS`: the
-fixtures run the tests on all cores, a strand per connection. Expect reports inside corosio's
-epoll reactor, which frees a socket's descriptor state while another thread still handles an
-event for it (see the port plan, step 8); a report with an anyhttp frame at the racing access is
-ours. A few tests set up their own server or client on the bare context and are not
-thread-aware.
+fixtures run the tests on all cores, a strand per connection. It runs clean: the reports inside
+corosio's epoll reactor, which freed a socket's descriptor state while another thread still
+handled an event for it, are gone since corosio recycles its socket implementations (see the port
+plan, step 8). A report with an anyhttp frame at the racing access is ours. A few tests set up
+their own server or client on the bare context and are not thread-aware.
 
 `build-h2v2/` serves HTTP/2 over nghttp2 version 2 (`-DH2_LIBRARY=nghttp2v2`), the rewrite, instead
 of version 1 -- a build-time choice because the two cannot share a process, see the trap below.

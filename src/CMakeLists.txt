@@ -81,6 +81,7 @@ target_link_libraries(client PRIVATE anyhttp)
 if (ANYHTTP_COROSIO)
     #
     # corosio_issue_reactor_uaf: the reactor's use-after-free with several threads, standalone
+    # (fixed upstream, kept to check that it stays so)
     #
     add_executable(corosio_issue_reactor_uaf)
     target_sources(corosio_issue_reactor_uaf PRIVATE "issues/corosio_issue_reactor_uaf.cpp")
