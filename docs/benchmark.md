@@ -31,8 +31,8 @@ scripts/bench.sh [-D seconds] [-c clients] [-m streams] [-M depth] [-t threads] 
 
 It builds and starts the server of `build-openssl-release/` (ASIO) and `build-corosio-release/`
 (COROSIO) one after the other, configuring a missing tree with `scripts/configure.sh`, runs h2load
-over HTTP/1.1, HTTP/2 and HTTP/3 against each, and prints a table of req/s, MB/s, failures and
-median/p99 latency, plus every row's req/s relative to the ASIO row of its protocol.
+over HTTP/1.1, HTTP/2 and HTTP/3 against each, and prints a table of req/s, each row's req/s
+relative to the ASIO row of its protocol (`rel`), MB/s, failures and median/p99 latency.
 A row names what it measures in three columns: the server program (`anyhttp` or `nghttpd`), its
 I/O runtime (`asio`, `corosio`; `libev` for nghttpd) and the protocol implementation
 (`boost.http` for HTTP/1.1, `nghttp2` or `nghttp2v2` for HTTP/2, `ngtcp2+nghttp3` for HTTP/3), so
