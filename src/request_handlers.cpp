@@ -12,7 +12,6 @@
 
 using namespace std::chrono_literals;
 using namespace std::string_view_literals;
-using namespace boost::asio;
 using namespace anyhttp;
 using namespace anyhttp::server;
 namespace rv = std::ranges::views;

@@ -319,8 +319,9 @@ After adding a dependency, check `ldd` of an AWS-LC build shows no `libssl.so.3`
 
 **A context has to run dry, on both runtimes.** This is anyhttp's doing, not capy's any more. Since
 capy `8e1244f` and corosio `232c79f`, destroying an `io_context` unwinds the coroutines suspended on
-it, provided the continuation they are parked with carries `env->owner`: whatever in
-`corosio/runtime.hpp` parks or queues a coroutine has to set it. What that cannot reach is a cycle
+it, provided they are queued as the `coro_chain` that `env->park(h)` returns: whatever in
+`corosio/runtime.hpp` posts a coroutine has to park it that way, and only when it posts it -- a
+`coro_chain` destroyed unconsumed unwinds its whole chain. What that cannot reach is a cycle
 through an object that only comes apart by running. `QuicServerSession::do_session()` waits on an
 event of the session that its own completion handler keeps alive, and a client frame that holds its
 `Session` or `Request` holds the `Completion` it is waiting on. HTTP/2 and HTTP/3 leak without the

@@ -15,11 +15,11 @@
 #include <boost/capy/buffers.hpp>
 #include <boost/capy/buffers/make_buffer.hpp>
 #include <boost/capy/cond.hpp>
-#include <boost/capy/continuation.hpp>
 #include <boost/capy/error.hpp>
 #include <boost/capy/ex/any_executor.hpp>
 #include <boost/capy/ex/async_event.hpp>
 #include <boost/capy/ex/await_context.hpp>
+#include <boost/capy/ex/coro_chain.hpp>
 #include <boost/capy/ex/run.hpp>
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
@@ -155,7 +155,7 @@ namespace detail
 template <typename... Args>
 struct CompletionState
 {
-   capy::continuation continuation;
+   std::coroutine_handle<> handle;
    const capy::await_context* env = nullptr;
    std::optional<results<Args...>> result;
    std::optional<std::stop_callback<std::function<void()>>> on_stop;
@@ -163,12 +163,16 @@ struct CompletionState
 
    /// Never resumes the caller inline: it is posted to the caller's executor, unless the operation
    /// completes while it is being started, in which case the caller resumes once that returns.
+   ///
+   /// The caller's chain is parked only here, when it is posted: a capy::coro_chain that is
+   /// destroyed unconsumed unwinds the whole chain, which is not what an operation in progress
+   /// should do to the frame it lives in.
    void complete(error_code ec, Args... args)
    {
       result.emplace(ec, std::move(args)...);
       on_stop.reset();
       if (!starting)
-         env->executor.post(continuation);
+         env->executor.post(env->park(handle));
    }
 };
 
@@ -296,8 +300,7 @@ public:
 
    std::coroutine_handle<> await_suspend(std::coroutine_handle<> h, const capy::await_context* env)
    {
-      state_.continuation.h = h;
-      state_.continuation.owner = env->owner;
+      state_.handle = h;
       state_.env = env;
       if (env->stop_token.stop_requested())
       {
@@ -390,14 +393,10 @@ inline void launch(const Executor& executor, IoTask<T...> task,
 /// Lets whatever else is ready to run on the caller's executor run first.
 struct YieldNow
 {
-   capy::continuation continuation;
-
    bool await_ready() const noexcept { return false; }
    std::coroutine_handle<> await_suspend(std::coroutine_handle<> h, const capy::await_context* env)
    {
-      continuation.h = h;
-      continuation.owner = env->owner;
-      env->executor.post(continuation);
+      env->executor.post(env->park(h));
       return std::noop_coroutine();
    }
    void await_resume() const noexcept {}
@@ -443,8 +442,11 @@ public:
    auto& context() const noexcept { return strand_.context(); }
    void on_work_started() const noexcept { strand_.on_work_started(); }
    void on_work_finished() const noexcept { strand_.on_work_finished(); }
-   std::coroutine_handle<> dispatch(capy::continuation& c) const { return strand_.dispatch(c); }
-   void post(capy::continuation& c) const { strand_.post(c); }
+   std::coroutine_handle<> dispatch(capy::coro_chain&& c) const
+   {
+      return strand_.dispatch(std::move(c));
+   }
+   void post(capy::work_item&& w) const { strand_.post(std::move(w)); }
    bool operator==(const Strand&) const noexcept = default;
 
 private:
