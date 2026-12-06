@@ -5,7 +5,29 @@ include(GNUInstallDirs)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED On)
-set(CMAKE_EXPORT_COMPILE_COMMANDS On)
+
+#
+# compile_commands.json, for clangd, with this tree's own sources only: clangd indexes every entry,
+# and those of capy, Boost.HTTP, corosio and GTest were half of them. As a subproject, that is for
+# the parent to decide, about anyhttp's sources as well.
+#
+if (PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_EXPORT_COMPILE_COMMANDS On)
+endif()
+
+function(anyhttp_skip_compile_commands directory)
+    if (NOT PROJECT_IS_TOP_LEVEL)
+        return()
+    endif()
+    get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
+    if (targets)
+        set_target_properties(${targets} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+    endif()
+    get_property(subdirectories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    foreach (subdirectory IN LISTS subdirectories)
+        anyhttp_skip_compile_commands("${subdirectory}")
+    endforeach()
+endfunction()
 
 option(ENABLE_COVERAGE "Enable coverage flags and llvm-cov target" OFF)
 
@@ -185,6 +207,13 @@ else()
     message(STATUS "Using I/O runtime: ASIO")
 endif()
 anyhttp_add_http()
+anyhttp_skip_compile_commands("${capy_SOURCE_DIR}")
+if (ANYHTTP_COROSIO)
+    anyhttp_skip_compile_commands("${corosio_SOURCE_DIR}")
+endif()
+if (PROJECT_IS_TOP_LEVEL)
+    set_target_properties(anyhttp_http PROPERTIES EXPORT_COMPILE_COMMANDS OFF) # Boost.HTTP's sources
+endif()
 
 # --------------------------------------------------------------------------------------------------
 

@@ -10,6 +10,7 @@ FetchContent_Declare(
 )
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
+anyhttp_skip_compile_commands("${googletest_SOURCE_DIR}")
 
 link_libraries(Boost::atomic Boost::url Boost::filesystem Boost::process)
 
