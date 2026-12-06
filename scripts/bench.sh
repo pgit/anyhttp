@@ -23,7 +23,7 @@
 # bin_PROGRAMS=nghttpd), as 'make install' overwrites version 1's man pages.
 #
 # On a terminal the runtimes and implementations are in colour, asio blue, corosio orange and
-# nghttpd grey, and so are the ratios that differ from asio by more than 5%, green or red.
+# nghttpd grey, and so are the ratios (rel) that differ from asio by more than 5%, green or red.
 # NO_COLOR turns that off.
 #
 # Usage: scripts/bench.sh [-D seconds] [-c clients] [-m streams] [-M depth] [-t threads] [-i]
@@ -278,34 +278,26 @@ echo
 echo "h2load -D ${duration}s -c $clients -m $streams -t $h2load_threads (h1: -m $pipeline)," \
    "$scheme://127.0.0.1:$port$path, server threads: $threads${independent:+ (independent)}"
 echo
-row='%-5s %-8s %-8s %-15s %12s %11s %10s %7s %9s %9s\n'
-printf "$row" proto server runtime impl req/s MB/s succeeded failed median p99
-printf "$row" ----- -------- -------- --------------- ------------ ----------- ---------- ------- \
-   --------- ---------
+# rel is req/s relative to the asio build's of the same protocol, its own 1.00 included
+row='%-5s %-8s %-8s %-15s %12s %5s %11s %10s %7s %9s %9s\n'
+printf "$row" proto server runtime impl req/s rel MB/s succeeded failed median p99
+printf "$row" ----- -------- -------- --------------- ------------ ----- ----------- ---------- \
+   ------- --------- ---------
 for proto in "${protocols[@]}"; do
+   a=$(cut -d' ' -f1 <<<"${results[asio,$proto]:--}")
    for server in "${servers[@]}"; do
       [[ -v results[$server,$proto] ]] || continue
       read -r rps mbs ok failed median p99 <<<"${results[$server,$proto]}"
-      printf '%-5s %s %12s %11s %10s %7s %9s %9s\n' "$proto" \
-         "$(columns $color_out "$server" "$proto")" "$rps" "$mbs" "$ok" "$failed" "$median" "$p99"
-   done
-done
-
-# Every other row's req/s relative to the asio build's, per protocol
-echo
-echo "req/s relative to anyhttp on asio with $(impl_of asio h1), $(impl_of asio h2)," \
-   "$(impl_of asio h3):"
-for proto in "${protocols[@]}"; do
-   a=$(cut -d' ' -f1 <<<"${results[asio,$proto]}")
-   for server in "${servers[@]:1}"; do
-      [[ -v results[$server,$proto] ]] || continue
-      b=$(cut -d' ' -f1 <<<"${results[$server,$proto]}")
-      if [[ $a != - && $b != - ]]; then
-         ratio=$(awk -v a="$a" -v b="$b" 'BEGIN { printf "%.2f", (a > 0 ? b / a : 0) }')
+      ratio=- key=
+      if [[ $a != - && $rps != - ]]; then
+         ratio=$(awk -v a="$a" -v b="$rps" 'BEGIN { printf "%.2f", (a > 0 ? b / a : 0) }')
          key=$(awk -v r="$ratio" 'BEGIN { print (r >= 1.05 ? "better" : r <= 0.95 ? "worse" : "") }')
-         printf '%-5s %s %s\n' "$proto" "$(columns $color_out "$server" "$proto")" \
-            "$(paint $color_out 5 "$ratio" "$key")"
       fi
+      # right-aligned like the numbers around it; paint would left-align it
+      printf -v ratio '%5s' "$ratio"
+      printf '%-5s %s %12s %s %11s %10s %7s %9s %9s\n' "$proto" \
+         "$(columns $color_out "$server" "$proto")" "$rps" "$(paint $color_out 5 "$ratio" "$key")" \
+         "$mbs" "$ok" "$failed" "$median" "$p99"
    done
 done
 echo
