@@ -461,7 +461,7 @@ IoTask<> ClientSession<Stream>::shutdown()
       if (auto self = std::static_pointer_cast<ClientSession>(weak.lock()))
          io::cancel(self->stream_);
    });
-   co_await this->session_done_.wait();
+   std::ignore = co_await this->session_done_.wait();
    timer.cancel();
 
    co_return std::tuple{this->send_failed_ ? errors::connection_aborted : error_code{}};

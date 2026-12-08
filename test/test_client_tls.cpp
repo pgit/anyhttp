@@ -299,10 +299,10 @@ protected:
          // make this fail. Neither does it matter if it does.
          //
          if (first && h2())
-            co_await io::write(stream, boost::asio::buffer(then == Then::end_the_session
-                                                              ? settings_and_goaway
-                                                           : then == Then::stall ? big_windows
-                                                                                 : settings));
+            std::ignore = co_await io::write(
+               stream, boost::asio::buffer(then == Then::end_the_session ? settings_and_goaway
+                                           : then == Then::stall         ? big_windows
+                                                                         : settings));
 
          if (then == Then::end_the_session)
          {
@@ -442,7 +442,7 @@ TEST_P(ClientTlsEnd, WHEN_peer_ends_the_session_THEN_client_answers_without_bein
    run(
       [&](client::Client& client) -> Task<void> {
          auto session = check(co_await client.connect());
-         co_await peer_done.wait();
+         std::ignore = co_await peer_done.wait();
       },
       Then::end_the_session);
 
@@ -466,7 +466,7 @@ TEST_P(ClientTlsEnd, WHEN_write_is_stuck_THEN_shutdown_interrupts_it_and_says_so
             std::tie(write_result, std::ignore) = co_await request.write(make_buffer(body));
          };
          auto end_it = [&]() -> Task<void> {
-            co_await stalled.wait();
+            std::ignore = co_await stalled.wait();
             std::tie(result) = co_await session.shutdown();
          };
          co_await when_both(write(), end_it());

@@ -222,7 +222,7 @@ static Task<void> handle_request(server::Request request, server::Response respo
       // stop uploading as soon as the response is complete.
       co_await drain(request);
       if (auto [ec] = co_await response.submit(200, {}); !ec)
-         co_await response.write_eof();
+         std::ignore = co_await response.write_eof();
    }
    else if (path == "/")
       co_await hello_world(std::move(response));

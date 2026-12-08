@@ -460,7 +460,7 @@ TEST_P(ClientAsync, YieldFuzz)
       check(co_await response.write_eof());
       co_await yield(dist(server_gen));
       std::array<uint8_t, 16> data;
-      co_await request.read_some(make_buffer(data));
+      std::ignore = co_await request.read_some(make_buffer(data));
    };
    clientSession = [this](Session session) -> Task<void> {
       std::uniform_int_distribution<> dist(0, 10);

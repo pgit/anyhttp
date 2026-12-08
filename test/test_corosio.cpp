@@ -317,7 +317,7 @@ TEST(CorosioRuntime, WHEN_context_goes_away_after_a_nested_completion_was_THEN_f
       Completion<ReadSome> parked;
       auto inner = [&]() -> Task<void> {
          FrameProbe probe{destroyed};
-         co_await initiate<ReadSome>(
+         std::ignore = co_await initiate<ReadSome>(
             [&](Completion<ReadSome> handler) { parked = std::move(handler); });
          ++resumed;
       };
@@ -349,7 +349,7 @@ TEST(CorosioRuntime, WHEN_context_goes_away_with_a_task_launched_for_a_completio
       auto inner = [&]() -> Task<void> {
          FrameProbe probe{destroyed};
          auto executor = co_await capy::this_coro::executor;
-         co_await initiate<ReadSome>([&](Completion<ReadSome> handler) {
+         std::ignore = co_await initiate<ReadSome>([&](Completion<ReadSome> handler) {
             launch(Executor(executor), task(), std::move(handler));
          });
          ++resumed;

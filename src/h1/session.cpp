@@ -1314,7 +1314,7 @@ IoTask<> ClientSession<Stream>::shutdown()
    if (ops->pending)
    {
       ops->idle.clear();
-      co_await ops->idle.wait();
+      std::ignore = co_await ops->idle.wait();
    }
 
    co_await super::end_connection(intact);
