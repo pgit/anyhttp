@@ -307,9 +307,8 @@ INSTANTIATE_TEST_SUITE_P(AsioTokensSilentPeer, AsioTokensSilentPeer,
                          });
 
 //
-// The caller's cancellation reaches the wait, and the session takes no more requests afterwards.
-// What the shutdown reports then, and whether the connection is closed by the time it does, is not
-// settled yet: it differs between the protocols, and between cleartext and TLS.
+// The caller's cancellation reaches the wait, which completes with it, and the session takes no
+// more requests afterwards. That it can be shut down again is in test_client_tls.cpp.
 //
 TEST_P(AsioTokensSilentPeer, WHEN_shutdown_takes_cancel_after_THEN_it_ends_the_wait)
 {
@@ -325,9 +324,10 @@ TEST_P(AsioTokensSilentPeer, WHEN_shutdown_takes_cancel_after_THEN_it_ends_the_w
          EXPECT_FALSE(connect_ec) << connect_ec.message();
 
          const auto start = std::chrono::steady_clock::now();
-         std::ignore = co_await session.async_shutdown(cancel_after(100ms, as_tuple));
+         auto [ec] = co_await session.async_shutdown(cancel_after(100ms, as_tuple));
          EXPECT_LT(std::chrono::steady_clock::now() - start, 1s)
             << "cancel_after did not reach the wait";
+         EXPECT_EQ(ec, errc::operation_canceled);
 
          auto [submit_ec, request] = co_await session.async_submit(url(), {}, as_tuple);
          EXPECT_TRUE(submit_ec) << "a session that has been shut down takes no more requests";

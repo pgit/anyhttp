@@ -557,6 +557,14 @@ Task<T> shielded(Task<T> task)
 
 // =================================================================================================
 
+/// The stop token, which tells whether the coroutine has been cancelled, see asio/runtime.hpp.
+inline constexpr auto& this_cancellation = capy::this_coro::stop_token;
+
+/// Whether the coroutine that awaited \c this_cancellation for \p token has been cancelled.
+inline bool cancelled(const std::stop_token& token) noexcept { return token.stop_requested(); }
+
+// -------------------------------------------------------------------------------------------------
+
 /// capy's async_event, see asio/runtime.hpp.
 class Event
 {

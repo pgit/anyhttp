@@ -118,7 +118,11 @@ protected:
     * Ends the connection in order, with nothing on the stream any more: over TLS a "close_notify",
     * unless \p notify says that a write has been interrupted and left the stream in a state for
     * which that would be garbage, then a FIN. Returns once the peer has ended its side as well, or
-    * has had its time.
+    * has had its time, with \c stream_closed_ set.
+    *
+    * A cancelled shutdown() stops in the middle of it, with \c stream_closed_ not set, and goes on
+    * from there when called again: each step looks at the cancellation before it starts, and is
+    * not repeated once it is done.
     */
    Task<void> end_connection(bool notify = true);
 
@@ -134,6 +138,8 @@ public:
 
    bool closed_ = false;
    bool stream_closed_ = false; ///< set by end_connection(), with nothing left for destroy() to do
+   bool torn_down_ = false; ///< set by end_connection() once the stream itself has ended
+   bool fin_sent_ = false; ///< set by end_connection() once the FIN has gone out
    std::shared_ptr<StreamOps> stream_ops_ = std::make_shared<StreamOps>();
 
 private:
@@ -290,6 +296,8 @@ public:
    bool send_failed_ = false; ///< set when a request could not be completed
    bool receive_failed_ = false; ///< set when a response could not be read completely
    bool shutting_down_ = false; ///< set by shutdown()
+   bool shutdown_running_ = false; ///< while a shutdown() is in progress
+   bool intact_ = true; ///< whether the first shutdown() found the connection fit to end in order
 
    /// The responses, one after the other.
    boost::http::response_parser parser_;

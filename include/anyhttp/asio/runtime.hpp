@@ -482,6 +482,23 @@ Task<T> shielded(Task<T> task)
 /// \cond internal
 
 /**
+ * Tells a coroutine later on whether it has been cancelled, once it has awaited this:
+ * <tt>const auto cancellation = co_await this_cancellation;</tt>, then
+ * <tt>if (cancelled(cancellation))</tt>, which needs nothing awaited. That is what ASIO needs: from
+ * a cancelled coroutine, everything awaited throws, unless reset_cancellation() has been awaited.
+ * So the coroutine looks before it awaits the next step, and returns instead.
+ */
+inline constexpr auto& this_cancellation = boost::asio::this_coro::cancellation_state;
+
+/// Whether the coroutine that awaited \c this_cancellation for \p state has been cancelled.
+inline bool cancelled(const boost::asio::cancellation_state& state) noexcept
+{
+   return state.cancelled() != boost::asio::cancellation_type::none;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+/**
  * Wakes up the coroutine that waits for it, as capy's \c async_event does. The event is latched:
  * one that is set while nobody waits is still set when the next \c wait() comes along, which then
  * does not wait at all. A loop that waits for more work clears it at its top, before it looks for

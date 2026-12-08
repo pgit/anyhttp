@@ -410,6 +410,9 @@ away:
 * Destroying the session, or :cpp:func:`Session::reset`, is over as fast as possible, and does nothing
   asynchronous. The peer sees a connection that was cut.
 
+The one leads to the other: a shutdown that takes too long can be cancelled, which stops it waiting
+and leaves the session as it is, to be shut down again or destroyed, see :doc:`cancellation`.
+
 .. literalinclude:: snippets.cpp
    :language: cpp
    :start-after: // [shutdown]

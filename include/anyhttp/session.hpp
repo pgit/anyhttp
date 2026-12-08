@@ -209,11 +209,18 @@ public:
     * It does not wait for anything in progress: a request or response that is not complete yet
     * fails, right away, and so does anything else tried with this session afterwards.
     *
-    * The one error is \c errors::connection_aborted, for an end that could not be orderly: a
-    * write has been interrupted, leaving part of a TLS record behind, for which a "close_notify"
-    * would come too late. The connection is closed in that case as well.
+    * The one error of an end is \c errors::connection_aborted, for an end that could not be
+    * orderly: a write has been interrupted, leaving part of a TLS record behind, for which a
+    * "close_notify" would come too late. The connection is closed in that case as well.
     *
-    * Calling this again does nothing, and neither does destroying the session afterwards.
+    * Cancelled, it stops waiting for the peer and completes with \c errors::canceled. The session
+    * stays as it is then, taking no more requests, and either this is called again, to go on with
+    * the orderly end from where it stopped, or the session is destroyed, which ends the connection
+    * right away. Only one shutdown can be in progress at a time: another one fails with
+    * \c errc::operation_in_progress.
+    *
+    * Once the connection has ended, calling this again reports the same, and destroying the
+    * session does nothing more.
     *
     * \param token The completion token, for a handler of the signature \c SessionShutdown.
     * \return What \p token makes of the operation.

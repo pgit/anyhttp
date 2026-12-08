@@ -245,7 +245,8 @@ protected:
    {
       read_on,
       end_the_session, ///< sends a GOAWAY, and waits for the client's "close_notify"
-      stall ///< stops reading for a while, then closes
+      stall, ///< stops reading for a while, then closes
+      answer_late ///< answers the client's "close_notify" only after a while
    };
 
    /// Runs \p client_side against the peer, until that has seen the end of the connection.
@@ -324,7 +325,11 @@ protected:
       }
 
       if (end == errors::eof) // it is our turn to answer that
+      {
+         if (then == Then::answer_late)
+            co_await delay(300ms);
          co_await async_teardown(stream);
+      }
       io::close(stream);
       peer_done.set();
    }
@@ -425,6 +430,48 @@ TEST_P(ClientTlsEnd, WHEN_shutdown_is_repeated_THEN_nothing_happens)
       EXPECT_EQ(second, error_code{});
    });
 
+   EXPECT_EQ(end, errors::eof);
+}
+
+//
+// A shutdown that waits for the peer, cancelled, stops waiting and says so. The session stays as it
+// is, and the next shutdown goes on where the first stopped: the peer gets its "close_notify" once.
+//
+TEST_P(ClientTlsEnd, WHEN_shutdown_is_cancelled_THEN_it_says_so_and_can_be_tried_again)
+{
+   error_code first, second = errors::canceled;
+   run(
+      [&](client::Client& client) -> Task<void> {
+         auto session = check(co_await client.connect());
+#if ANYHTTP_COROSIO
+         std::tie(first) = co_await stop_after(50ms, session.shutdown());
+#else
+         std::tie(first) = co_await session.async_shutdown(cancel_after(50ms, as_tuple));
+#endif
+         std::tie(second) = co_await session.shutdown();
+      },
+      Then::answer_late);
+
+   EXPECT_EQ(first, errc::operation_canceled);
+   EXPECT_EQ(second, error_code{});
+   EXPECT_EQ(end, errors::eof);
+}
+
+TEST_P(ClientTlsEnd, WHEN_shutdown_is_in_progress_THEN_another_one_fails)
+{
+   error_code first = errors::canceled, second;
+   run(
+      [&](client::Client& client) -> Task<void> {
+         auto session = check(co_await client.connect());
+         auto shut_down = [&](error_code& result) -> Task<void> {
+            std::tie(result) = co_await session.shutdown();
+         };
+         co_await when_both(shut_down(first), shut_down(second));
+      },
+      Then::answer_late);
+
+   EXPECT_EQ(first, error_code{});
+   EXPECT_EQ(second, errc::operation_in_progress);
    EXPECT_EQ(end, errors::eof);
 }
 

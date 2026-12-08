@@ -373,20 +373,36 @@ Task<void> ClientSession<Stream>::do_session(Buffer&& buffer)
 template <typename Stream>
 IoTask<> ClientSession<Stream>::shutdown()
 {
-   if (std::exchange(this->shutdown_started_, true) || this->session_done_.is_set())
-      co_return std::tuple{error_code{}};
+   //
+   // What ends the connection is do_session(), whether this waits for it or not, so a shutdown that
+   // is cancelled stops only the waiting, and the next one waits again. Once the session is over,
+   // this reports how it ended.
+   //
+   const auto result = [this] {
+      return std::tuple{this->shutdown_started_ && this->send_failed_ ? errors::connection_aborted
+                                                                      : error_code{}};
+   };
+   if (this->session_done_.is_set())
+      co_return result();
+   if (this->shutdown_running_)
+      co_return std::tuple{make_error_code(errc::operation_in_progress)};
+   this->shutdown_running_ = true;
+   auto running = defer([this] { this->shutdown_running_ = false; });
 
    //
    // A GOAWAY, and the end of both loops once that is written, which ends do_session(). It may
    // never be written, with a peer that has stopped reading: then the stream is what is cancelled.
    //
-   if (conn && !this->closing_ && !this->goaway_sent_)
+   if (!std::exchange(this->shutdown_started_, true))
    {
-      nghttp2_conn_terminate(conn, NGHTTP2_NO_ERROR);
-      this->goaway_sent_ = true;
+      if (conn && !this->closing_ && !this->goaway_sent_)
+      {
+         nghttp2_conn_terminate(conn, NGHTTP2_NO_ERROR);
+         this->goaway_sent_ = true;
+      }
+      this->recv_done_ = true;
+      this->start_write();
    }
-   this->recv_done_ = true;
-   this->start_write();
 
    Timer timer(this->get_executor());
    timer.arm(std::chrono::seconds(2), [weak = this->weak_from_this()] {
@@ -394,10 +410,11 @@ IoTask<> ClientSession<Stream>::shutdown()
       if (auto self = std::static_pointer_cast<ClientSession>(weak.lock()))
          io::cancel(self->stream_);
    });
-   std::ignore = co_await this->session_done_.wait();
+   auto [ec] = co_await this->session_done_.wait();
    timer.cancel();
-
-   co_return std::tuple{this->send_failed_ ? errors::connection_aborted : error_code{}};
+   if (ec)
+      co_return std::tuple{ec};
+   co_return result();
 }
 
 // =================================================================================================
