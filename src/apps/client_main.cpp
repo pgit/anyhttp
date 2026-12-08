@@ -1,10 +1,10 @@
 //
-// Sends one request, over HTTP/2 unless the server says otherwise, and counts the bytes of the
-// response body. Takes the URL, the method, POST by default, which sends a short body, and for a
-// server with a certificate of a private CA, the file that has that CA in it.
+// Sends one request, over HTTP/2 unless the server says otherwise, logs the status of the response
+// and counts the bytes of its body. Takes the URL, the method, GET by default -- POST sends a short
+// body -- and for a server with a certificate of a private CA, the file that has that CA in it.
 //
 #include "anyhttp/client.hpp"
-#include "anyhttp/request_handlers.hpp" // for count_response()
+#include "anyhttp/request_handlers.hpp" // for drain()
 #include "anyhttp/session.hpp"
 
 #if ANYHTTP_COROSIO
@@ -34,6 +34,19 @@ static Task<void> send(client::Request& request, std::string_view body)
    logd("send: sending string of {} bytes... done", body.size());
 }
 
+static Task<size_t> receive(client::Request& request)
+{
+   auto [ec, response] = co_await request.get_response();
+   if (ec)
+      throw_error(ec);
+
+   if (const int status = response.status_code(); status >= 400)
+      logw("receive: status {}", status);
+   else
+      logi("receive: status {}", status);
+   co_return co_await drain(response);
+}
+
 static Task<void> do_request(Session& session, boost::urls::url url, std::string_view method)
 {
    const std::string body = method == "POST" ? "Hello, World!\r\n" : "";
@@ -44,7 +57,7 @@ static Task<void> do_request(Session& session, boost::urls::url url, std::string
    if (ec)
       throw_error(ec);
 
-   const size_t bytes = co_await when_both(send(request, body), count_response(request));
+   const size_t bytes = co_await when_both(send(request, body), receive(request));
    logi("do_request: done, {} bytes of response body", bytes);
 }
 
@@ -88,7 +101,7 @@ int main(int argc, char* argv[])
       return 2;
    }
 
-   const std::string_view method = argc > 2 ? argv[2] : "POST";
+   const std::string_view method = argc > 2 ? argv[2] : "GET";
 
    IoContext context;
    client::Config config{.url = boost::urls::url(argv[1]),
