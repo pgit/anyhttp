@@ -24,7 +24,8 @@ compilers=(-G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)
 
 # the same self-signed certificate is the server's and the client's CA
 certificate() {
-   [[ -f $work/cert.pem ]] && return
+   [[ -f $work/cert.pem ]] && openssl x509 -in "$work/cert.pem" -checkend 86400 -noout \
+      >/dev/null && return
    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 \
       -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
@@ -70,7 +71,8 @@ check_programs() {
       >"$log" 2>&1 &
    pid=$!
    # shellcheck disable=SC2064 # the PID of now is the one to kill
-   trap "kill $pid 2>/dev/null || true; trap - RETURN" RETURN
+   # EXIT too: a failing check exits the script from in here (set -e), and RETURN misses that
+   trap "kill $pid 2>/dev/null || true; trap - RETURN EXIT" RETURN EXIT
    for _ in {1..50}; do
       grep -q 'UDP listening' "$log" && break
       sleep 0.1
