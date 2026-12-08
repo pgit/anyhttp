@@ -23,8 +23,8 @@
 #include <boost/capy/cond.hpp>
 #include <boost/capy/error.hpp>
 #include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/io/write.hpp>
 #include <boost/capy/task.hpp>
-#include <boost/capy/write.hpp>
 
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/tcp_socket.hpp>

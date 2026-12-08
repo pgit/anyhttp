@@ -12,7 +12,7 @@
 #include <boost/capy/buffers.hpp>
 #include <boost/capy/buffers/asio.hpp>
 #include <boost/capy/ex/async_waker.hpp>
-#include <boost/capy/write.hpp>
+#include <boost/capy/io/write.hpp>
 
 #include <boost/corosio/endpoint.hpp>
 #include <boost/corosio/io_context.hpp>
