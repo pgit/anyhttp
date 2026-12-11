@@ -48,7 +48,7 @@ Task<T> stop_after(std::chrono::duration<Rep, Period> timeout, Task<T> task)
       auto [ec] = co_await boost::corosio::delay(timeout);
       co_return {ec ? ec : canceled};
    };
-   co_await boost::capy::when_all(run_task(), run_timer());
+   std::ignore = co_await boost::capy::when_all(run_task(), run_timer());
    if constexpr (!std::is_void_v<T>)
       co_return std::move(*result);
 }

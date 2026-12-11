@@ -36,7 +36,7 @@ static Task<void> respond(server::Request request, server::Response response)
 
    if (auto [ec] = co_await response.submit(200, {}); ec)
       co_return;
-   co_await response.write_eof(make_buffer(body));
+   std::ignore = co_await response.write_eof(make_buffer(body));
 }
 
 static Task<void> get(client::Client& client, std::optional<server::Server>& server,

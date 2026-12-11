@@ -88,8 +88,9 @@ public:
    // Set when writing to the stream has failed, for which a TLS "close_notify" comes too late.
    bool send_failed_ = false;
 
-   // Set by ClientSession::shutdown().
+   // Set by ClientSession::shutdown(), the first one, and for as long as one is in progress.
    bool shutdown_started_ = false;
+   bool shutdown_running_ = false;
 
    // Set once a client session's do_session() is over.
    Event session_done_;

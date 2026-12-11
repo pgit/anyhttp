@@ -2,7 +2,7 @@
 # https://github.com/microsoft/vscode-dev-containers/tree/main/containers/debian
 # https://github.com/pgit/cpp-devcontainer
 #
-FROM docker.io/psedoc/cpp-devcontainer:0.32
+FROM docker.io/psedoc/cpp-devcontainer:0.33
 
 #
 # GDB libc++ pretty printer (works for string, but not for map with llvm-18)
@@ -66,7 +66,7 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive && \
 # With debian trixie, we now have OpenSSL 3 with QUIC support. Whether or not that is any good,
 # seems to be up for debate: https://www.haproxy.com/blog/state-of-ssl-stacks
 #
-ARG AWS_LC_VERSION=v5.12.0
+ARG AWS_LC_VERSION=v5.16.0
 RUN git clone --depth 1 -b ${AWS_LC_VERSION} https://github.com/aws/aws-lc && \
     cd aws-lc && \
     cmake -B build \

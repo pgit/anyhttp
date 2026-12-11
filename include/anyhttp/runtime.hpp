@@ -13,7 +13,7 @@
 //    types        Task<T>, Executor, IpAddress, TcpEndpoint, UdpEndpoint, error_code,
 //                 results<Ts...>, IoTask<Ts...>, ConstBuffer, MutableBuffer, make_buffer()
 //    errors       errc, errors::, system_error, throw_error(), last_error(), and ::code() of an
-//                 exception_ptr; multithreaded_runtime
+//                 exception_ptr
 //    completions  Completion<Signature>, complete_immediately(), complete(), on_cancel(),
 //                 and to and from coroutines: initiate<Signature>(), launch()
 //    scheduling   yield_now(), run_later(), dispatch_to(), new_strand(), delay(), when_both(),

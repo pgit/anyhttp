@@ -194,11 +194,6 @@ inline const error_code end_of_stream =
    boost::http::make_error_code(boost::http::error::end_of_stream);
 } // namespace errors
 
-/// \cond internal
-/// Whether the runtime supports running a server or client on several threads (with strands).
-inline constexpr bool multithreaded_runtime = true;
-/// \endcond
-
 /// What the runtime throws an error_code as.
 using system_error = boost::system::system_error;
 
@@ -480,6 +475,23 @@ Task<T> shielded(Task<T> task)
 // =================================================================================================
 
 /// \cond internal
+
+/**
+ * Tells a coroutine later on whether it has been cancelled, once it has awaited this:
+ * <tt>const auto cancellation = co_await this_cancellation;</tt>, then
+ * <tt>if (cancelled(cancellation))</tt>, which needs nothing awaited. That is what ASIO needs: from
+ * a cancelled coroutine, everything awaited throws, unless reset_cancellation() has been awaited.
+ * So the coroutine looks before it awaits the next step, and returns instead.
+ */
+inline constexpr auto& this_cancellation = boost::asio::this_coro::cancellation_state;
+
+/// Whether the coroutine that awaited \c this_cancellation for \p state has been cancelled.
+inline bool cancelled(const boost::asio::cancellation_state& state) noexcept
+{
+   return state.cancelled() != boost::asio::cancellation_type::none;
+}
+
+// -------------------------------------------------------------------------------------------------
 
 /**
  * Wakes up the coroutine that waits for it, as capy's \c async_event does. The event is latched:

@@ -80,6 +80,9 @@ namespace anyhttp::inline asio::io
  * \p owner is what keeps \p stream alive: a timeout that expires as the peer ends its side may
  * still cancel the stream after this has returned (see Timer), and does nothing once \p owner is
  * gone.
+ *
+ * Cancelling it ends it as well, the caller then telling by its own cancellation that the peer
+ * may not have ended its side yet.
  */
 template <SocketStream Stream>
 Task<size_t> drain(Stream& stream, std::weak_ptr<const void> owner, const Executor& executor,
@@ -94,8 +97,11 @@ Task<size_t> drain(Stream& stream, std::weak_ptr<const void> owner, const Execut
    auto& socket = get_socket(stream);
    std::array<char, 16 * 1024> buffer;
    size_t drained = 0;
+   const auto cancellation = co_await this_cancellation;
    for (;;)
    {
+      if (cancelled(cancellation)) // the caller's, which ASIO would throw at the next co_await
+         break;
       if (auto [ec] = co_await io::wait_readable(socket); ec)
          break;
       auto n = ::recv(socket.native_handle(), buffer.data(), buffer.size(), MSG_DONTWAIT);

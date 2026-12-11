@@ -12,7 +12,7 @@
 #include <boost/capy/buffers.hpp>
 #include <boost/capy/buffers/asio.hpp>
 #include <boost/capy/ex/async_waker.hpp>
-#include <boost/capy/write.hpp>
+#include <boost/capy/io/write.hpp>
 
 #include <boost/corosio/endpoint.hpp>
 #include <boost/corosio/io_context.hpp>
@@ -321,6 +321,7 @@ void listen(TcpAcceptor& acceptor, const TcpEndpoint& endpoint, bool reuse_port 
 inline TcpEndpoint local_endpoint(const TcpAcceptor& acceptor) { return acceptor.local_endpoint(); }
 
 inline void close(TcpAcceptor& acceptor) noexcept { acceptor.close(); }
+inline void cancel(TcpAcceptor& acceptor) noexcept { acceptor.cancel(); }
 
 inline auto accept(TcpAcceptor& acceptor, TcpSocket& socket) { return acceptor.accept(socket); }
 

@@ -198,7 +198,7 @@ unsigned status_for(const error_code& ec)
 Task<void> respond(server::Response& response, unsigned status)
 {
    if (auto [ec] = co_await response.submit(status, fields({{"Content-Length", 0}})); !ec)
-      co_await response.write_eof();
+      std::ignore = co_await response.write_eof();
 }
 
 //
@@ -362,7 +362,7 @@ Task<void> serve_file(server::Request request, server::Response response, fs::pa
    // last of them instead of costing a write of its own. An empty file, which cannot be mmap()ed
    // at all, is then simply an empty buffer and ends the same way.
    //
-   co_await response.write_eof(make_buffer(file.bytes()));
+   std::ignore = co_await response.write_eof(make_buffer(file.bytes()));
 }
 
 } // namespace anyhttp

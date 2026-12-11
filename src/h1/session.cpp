@@ -839,14 +839,24 @@ ClientSession<Stream>::ClientSession(client::Client::Impl& parent, Executor exec
 template <typename Stream>
 Task<void> H1Session<Stream>::end_connection(bool notify)
 {
+   const auto cancellation = co_await this_cancellation;
+
    //
    // End the stream itself first: over TLS, that is the "close_notify" the peer needs to tell the
    // end of the data from a connection that was cut. Everything else has nothing to send here.
+   // Cancelled, it is tried again next time, and sends what it has not sent yet.
    //
-   if (notify)
+   if (notify && !torn_down_)
    {
+      if (cancelled(cancellation))
+         co_return;
       if (auto ec = co_await async_teardown(stream_); ec)
+      {
+         if (cancelled(cancellation))
+            co_return;
          mlogw("teardown: {}", ec.message());
+      }
+      torn_down_ = true;
    }
 
    //
@@ -854,13 +864,25 @@ Task<void> H1Session<Stream>::end_connection(bool notify)
    // (RFC 9112, section 9.6), reading and dropping what still comes in for two seconds at most:
    // see io::drain() why.
    //
-   if (auto ec = io::shutdown(stream_, io::Shutdown::send); !ec)
+   if (!std::exchange(fin_sent_, true))
    {
-      if (auto drained = co_await io::drain(stream_, this->weak_from_this(), get_executor(), 2s))
-         mlogd("dropped {} bytes the peer sent after the last message", drained);
+      if (auto ec = io::shutdown(stream_, io::Shutdown::send); ec)
+      {
+         if (ec != errc::not_connected) // the peer may be gone already
+            mlogw("shutdown: {}", ec.message());
+         io::close(stream_); // with nothing to wait for
+         stream_closed_ = true;
+         co_return;
+      }
    }
-   else if (ec != errc::not_connected) // the peer may be gone already
-      mlogw("shutdown: {}", ec.message());
+
+   if (cancelled(cancellation))
+      co_return;
+   if (auto drained = co_await io::drain(stream_, this->weak_from_this(), get_executor(), 2s))
+      mlogd("dropped {} bytes the peer sent after the last message", drained);
+   if (cancelled(cancellation))
+      co_return; // the peer may not have ended its side yet: wait for it again next time
+
    io::close(stream_);
    stream_closed_ = true;
 }
@@ -1293,32 +1315,48 @@ Task<void> ClientSession<Stream>::do_session(Buffer&& buffer)
 template <typename Stream>
 IoTask<> ClientSession<Stream>::shutdown()
 {
-   if (std::exchange(shutting_down_, true))
-      co_return std::tuple{error_code{}};
+   //
+   // Once the connection has ended, this reports again how. Until then, a shutdown that has been
+   // cancelled leaves everything as it is, and the next one goes on from there.
+   //
+   if (this->stream_closed_)
+      co_return std::tuple{intact_ ? error_code{} : errors::connection_aborted};
+   if (shutdown_running_)
+      co_return std::tuple{make_error_code(errc::operation_in_progress)};
+   shutdown_running_ = true;
+   auto running = defer([this] { shutdown_running_ = false; });
 
    const auto ops = stream_ops_;
-   const bool intact = !send_failed_ && ops->writes == 0;
-   mlogd("shutdown: {} operations in progress, {} writes", ops->pending, ops->writes);
+   if (!std::exchange(shutting_down_, true))
+   {
+      intact_ = !send_failed_ && ops->writes == 0;
+      mlogd("shutdown: {} operations in progress, {} writes", ops->pending, ops->writes);
 
-   //
-   // What is left of the requests and responses fails like with a session that is gone, and nothing
-   // new can get to the stream any more. What is on it right now has to be off it before TLS can
-   // shut down, which must not overlap a read.
-   //
-   send_failed_ = receive_failed_ = true;
-   sending_ = nullptr;
-   detach_writers();
-   detach_readers();
+      //
+      // What is left of the requests and responses fails like with a session that is gone, and
+      // nothing new can get to the stream any more. What is on it right now has to be off it
+      // before TLS can shut down, which must not overlap a read.
+      //
+      send_failed_ = receive_failed_ = true;
+      sending_ = nullptr;
+      detach_writers();
+      detach_readers();
+      io::cancel(stream_);
+   }
 
-   io::cancel(stream_);
+   const auto cancellation = co_await this_cancellation;
    if (ops->pending)
    {
       ops->idle.clear();
-      co_await ops->idle.wait();
+      if (auto [ec] = co_await ops->idle.wait(); ec)
+         co_return std::tuple{ec};
    }
 
-   co_await super::end_connection(intact);
-   co_return std::tuple{intact ? error_code{} : errors::connection_aborted};
+   if (!cancelled(cancellation))
+      co_await super::end_connection(intact_);
+   if (!this->stream_closed_)
+      co_return std::tuple{error_code{errors::canceled}};
+   co_return std::tuple{intact_ ? error_code{} : errors::connection_aborted};
 }
 
 // -------------------------------------------------------------------------------------------------

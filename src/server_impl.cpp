@@ -55,11 +55,10 @@ Server::Impl::Impl(Executor executor, Config config)
    : config_(std::move(config)), executor_(std::move(executor)),
      tls_context_(make_server_tls_context(config_.tls_certificate_chain, config_.tls_private_key,
                                           config_.tls_protocols, config_.tls_keylog_file)),
+     accept_executor_(config_.use_strand ? new_strand(executor_) : executor_),
      acceptor_(io::make_acceptor(executor_))
 {
    mlogi("ctor");
-   if (config_.use_strand && !multithreaded_runtime)
-      throw std::invalid_argument("Config::use_strand: this runtime runs on one thread only");
 
    //
    // HTTP/3 shares the endpoint the TCP acceptor is listening on, so it has to be set up after
@@ -122,11 +121,11 @@ void Server::Impl::on_quic(quic::Config config, quic::ConnectionHandler handler)
 void Server::Impl::start()
 {
    //
-   // With several threads, the accept loop needs a strand of its own as well: it waits for the
-   // sessions to finish on a Signal, which COROSIO's capy primitives allow only on an executor
-   // that never runs the waiter concurrently with itself.
+   // On the acceptor's executor, see accept_executor_. With several threads, the loop would need a
+   // strand of its own anyway: it waits for the sessions to finish on a Signal, which COROSIO's
+   // capy primitives allow only on an executor that never runs the waiter concurrently with itself.
    //
-   launch(config_.use_strand ? new_strand(executor_) : executor_, tcp_accept_loop(),
+   launch(accept_executor_, tcp_accept_loop(),
           [self = shared_from_this()](const std::exception_ptr& ex) {
              if (ex)
                 logw("[{}] TCP accept loop: {}", self->log_prefix(), what(ex));
@@ -144,7 +143,18 @@ void Server::Impl::destroy()
 {
    mlogi("destroy");
 
-   io::close(acceptor_); // breaks tcp_accept_loop()
+   //
+   // Stop tcp_accept_loop(), which closes the acceptor once its last accept has returned. Not from
+   // here: with several threads, the loop may be starting an accept on its strand right now, and
+   // one started on an acceptor that another thread has just closed never completes, so the loop
+   // would never end, nor the context run dry. And not even on the strand: an accept that is
+   // completing in the reactor, on whatever thread, still reads the acceptor, which closing it
+   // would race with. Cancelling an accept is what the reactor takes from any thread.
+   //
+   dispatch_to(accept_executor_, [self = shared_from_this()] {
+      self->accept_stopped_ = true;
+      io::cancel(self->acceptor_);
+   });
 
    //
    // Destroy all active sessions (TCP and QUIC) so their timers and async operations are
@@ -346,7 +356,7 @@ Task<void> Server::Impl::tcp_accept_loop()
    //
    Signal sessionDone{executor_};
 
-   for (;;)
+   while (!accept_stopped_) // an accept that completed as destroy() cancelled it comes back here
    {
       //
       // Put each connection on a strand if needed. The socket is accepted onto that executor,
@@ -361,7 +371,7 @@ Task<void> Server::Impl::tcp_accept_loop()
       auto [ec] = co_await io::accept(acceptor_, socket);
       if (ec)
       {
-         // bad_descriptor: the acceptor was closed before async_accept() got to it
+         // operation_canceled: by destroy()
          if (ec == errc::operation_canceled || ec == errc::bad_file_descriptor)
             mlogi("TCP accept: {}", ec.message());
          else
@@ -394,6 +404,8 @@ Task<void> Server::Impl::tcp_accept_loop()
                    logi("[{}] all sessions finished", prefix);
              });
    }
+
+   io::close(acceptor_); // with no accept in progress any more, see destroy()
 
    //
    // Wait for the sessions spawned above, sweeping the registry on every wake-up: a connection

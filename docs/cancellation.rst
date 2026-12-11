@@ -61,8 +61,9 @@ What it leaves behind
    * - :cpp:func:`Writer::write`, :cpp:func:`Writer::write_eof`
      - Depends on the protocol, see below.
    * - :cpp:func:`Session::shutdown`
-     - The orderly end is not waited for any more, and the session takes no more requests. Destroy
-       it to end the connection.
+     - The orderly end is not waited for any more, and the session takes no more requests. Call it
+       again to go on with the orderly end where it stopped, or destroy the session to end the
+       connection right away.
 
 Whether a cancelled write leaves its body usable depends on how the protocol takes it:
 

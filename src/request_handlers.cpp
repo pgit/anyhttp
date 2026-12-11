@@ -82,7 +82,7 @@ Task<void> dump(server::Request request, server::Response response)
           200, fields({{"Content-Length", body.size()}, {"Content-Type", "text/plain"}}));
        ec)
       co_return;
-   co_await response.write_eof(make_buffer(body));
+   std::ignore = co_await response.write_eof(make_buffer(body));
 }
 
 Task<void> echo(server::Request request, server::Response response)
@@ -106,7 +106,7 @@ Task<void> echo(server::Request request, server::Response response)
          co_return;
    }
 
-   co_await response.write_eof();
+   std::ignore = co_await response.write_eof();
 }
 
 //
@@ -115,7 +115,7 @@ Task<void> echo(server::Request request, server::Response response)
 static Task<void> respond(server::Response& response, unsigned int status)
 {
    if (auto [ec] = co_await response.submit(status, {}); !ec)
-      co_await response.write_eof();
+      std::ignore = co_await response.write_eof();
 }
 
 Task<void> not_found(server::Response response) { co_await respond(response, 404); }
@@ -286,7 +286,7 @@ Task<void> hello_world(server::Response response)
 {
    constexpr auto hello = "Hello, World!\n"sv;
    if (auto [ec] = co_await response.submit(200, fields({{"Content-Length", hello.size()}})); !ec)
-      co_await response.write_eof(make_buffer(hello));
+      std::ignore = co_await response.write_eof(make_buffer(hello));
 }
 
 Task<void> h2spec(server::Request request, server::Response response)
@@ -306,7 +306,7 @@ Task<void> h2spec(server::Request request, server::Response response)
    constexpr auto hello = "Hello, World!\n"sv;
    if (auto [ec] = co_await response.submit(200, fields({{"Content-Length", hello.size()}})); ec)
       co_return;
-   co_await response.write_eof(make_buffer(hello));
+   std::ignore = co_await response.write_eof(make_buffer(hello));
    co_await drain(request);
 }
 
