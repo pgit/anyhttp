@@ -194,11 +194,6 @@ inline const error_code end_of_stream =
    boost::http::make_error_code(boost::http::error::end_of_stream);
 } // namespace errors
 
-/// \cond internal
-/// Whether the runtime supports running a server or client on several threads (with strands).
-inline constexpr bool multithreaded_runtime = true;
-/// \endcond
-
 /// What the runtime throws an error_code as.
 using system_error = boost::system::system_error;
 

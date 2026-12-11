@@ -58,8 +58,6 @@ Server::Impl::Impl(Executor executor, Config config)
      acceptor_(io::make_acceptor(executor_))
 {
    mlogi("ctor");
-   if (config_.use_strand && !multithreaded_runtime)
-      throw std::invalid_argument("Config::use_strand: this runtime runs on one thread only");
 
    //
    // HTTP/3 shares the endpoint the TCP acceptor is listening on, so it has to be set up after
