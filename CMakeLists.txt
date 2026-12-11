@@ -190,15 +190,18 @@ foreach (option TESTS EXAMPLES BENCH)
     set(BOOST_CAPY_BUILD_${option} OFF CACHE BOOL "" FORCE)
     set(BOOST_COROSIO_BUILD_${option} OFF CACHE BOOL "" FORCE)
 endforeach()
+# TEMPORARY: capy develop at f6de8e0 plus the fix of cppalliance/capy#557, from the fork, until that
+# is merged: b5d9786 made ConstBufferSequence recurse on corosio's buffer_param, and corosio does
+# not build against develop without it. Back to cppalliance/capy.git at develop then.
 FetchContent_Declare(capy
-    GIT_REPOSITORY https://github.com/cppalliance/capy.git
-    GIT_TAG 093f058f61087e3814f3d408adb3e95565a7d258
+    GIT_REPOSITORY https://github.com/pgit/capy.git
+    GIT_TAG 788475575c05a72e8aa623761d03f9fed3a575b7
     EXCLUDE_FROM_ALL)
 include(cmake/http.cmake)
 if (ANYHTTP_COROSIO)
     FetchContent_Declare(corosio
         GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-        GIT_TAG db6003ed4cc06efac99df7976ef1d135998fe07e
+        GIT_TAG 835606d8e41809b3f5797d41b92eb5beb9e6ea3c
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(capy http corosio)
     message(STATUS "Using I/O runtime: COROSIO (capy/corosio)")
