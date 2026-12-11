@@ -120,7 +120,15 @@ private:
 
    Executor executor_;
    TlsContext tls_context_;
+
+   //
+   // The acceptor gets its own executor, a strand with Config::use_strand: tcp_accept_loop() runs
+   // on it, and destroy() stops the loop through it, so the two never touch the acceptor
+   // concurrently. The loop closes the acceptor itself, see destroy().
+   //
+   Executor accept_executor_;
    TcpAcceptor acceptor_;
+   bool accept_stopped_ = false; ///< set by destroy(), on accept_executor_
    std::string alt_svc_;
 
    std::mutex session_mutex_;

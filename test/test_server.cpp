@@ -40,7 +40,9 @@ TEST_P(Server, StopAfterMove)
       server::Server moved(std::move(*server));
       server.reset();
       server::Server other(context.get_executor(),
-                           server::Config{.listen_address = "127.0.0.1", .port = 0});
+                           server::Config{.listen_address = "127.0.0.1",
+                                          .port = 0,
+                                          .use_strand = threads() > 1}); // as SetUp() does
       other = std::move(moved);
    }
    run();

@@ -321,6 +321,7 @@ void listen(TcpAcceptor& acceptor, const TcpEndpoint& endpoint, bool reuse_port 
 inline TcpEndpoint local_endpoint(const TcpAcceptor& acceptor) { return acceptor.local_endpoint(); }
 
 inline void close(TcpAcceptor& acceptor) noexcept { acceptor.close(); }
+inline void cancel(TcpAcceptor& acceptor) noexcept { acceptor.cancel(); }
 
 inline auto accept(TcpAcceptor& acceptor, TcpSocket& socket) { return acceptor.accept(socket); }
 

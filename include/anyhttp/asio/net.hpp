@@ -324,6 +324,14 @@ inline void close(TcpAcceptor& acceptor) noexcept
    acceptor.close(ec);
 }
 
+/// Cancels a pending accept(), which completes with \c errors::canceled, and leaves the acceptor
+/// open.
+inline void cancel(TcpAcceptor& acceptor) noexcept
+{
+   error_code ec;
+   acceptor.cancel(ec);
+}
+
 /// Accepts the next connection into \p socket: <tt>(error_code)</tt>.
 inline auto accept(TcpAcceptor& acceptor, TcpSocket& socket)
 {
