@@ -26,7 +26,7 @@ never against a number in this file.
 ### `scripts/bench.sh`
 
 ```
-scripts/bench.sh [-D seconds] [-c clients] [-m streams] [-M depth] [-t threads] [-i] [-p port] [-u path] [-P] [-2] [-n] [-N] [-v]
+scripts/bench.sh [-D seconds | -n requests] [-c clients] [-m streams] [-M depth] [-t threads] [-i] [-p port] [-u path] [-P] [-2] [-B] [-N] [-v]
 ```
 
 It builds and starts the server of `build-openssl-release/` (ASIO) and `build-corosio-release/`
@@ -350,7 +350,7 @@ Scaling across independent contexts, h2 (`h2load -D 6 -c 32 -m 10 -t 4`, req/s):
 ### Reproduce
 
 ```bash
-for t in 1 2 4 8; do scripts/bench.sh -c 32 -t $t; scripts/bench.sh -n -c 32 -t $t -i; done
+for t in 1 2 4 8; do scripts/bench.sh -c 32 -t $t; scripts/bench.sh -B -c 32 -t $t -i; done
 ```
 
 ---------------------------------------------------------------------------------------------------

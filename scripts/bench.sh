@@ -26,10 +26,12 @@
 # nghttpd grey, and so are the ratios (rel) that differ from asio by more than 5%, green or red.
 # NO_COLOR turns that off.
 #
-# Usage: scripts/bench.sh [-D seconds] [-c clients] [-m streams] [-M depth] [-t threads] [-i]
-#                         [-p port] [-u path] [-P] [-2] [-n] [-N] [-v]
+# Usage: scripts/bench.sh [-D seconds | -n requests] [-c clients] [-m streams] [-M depth] [-t threads] [-i]
+#                         [-p port] [-u path] [-P] [-2] [-B] [-N] [-v]
 #
 #   -D  duration of each run in seconds (default 10)
+#   -n  instead of a duration, an exact number of requests per run, across all clients (at least
+#       as many as there are clients)
 #   -c  number of h2load clients (default 8)
 #   -m  max concurrent streams per client for h2 and h3 (default 10)
 #   -M  h1 pipelining: requests in flight per connection (default 1, no pipelining)
@@ -40,7 +42,7 @@
 #   -u  request path (default /)
 #   -P  plaintext: HTTP/1.1 and HTTP/2 (prior knowledge) without TLS; no HTTP/3
 #   -2  also run the nghttp2 version 2 builds and nghttpd-v2, for HTTP/2
-#   -n  don't build the servers first (otherwise a missing tree is configured with
+#   -B  don't build the servers first (otherwise a missing tree is configured with
 #       scripts/configure.sh)
 #   -N  leave out nghttpd and nghttpd-v2
 #   -v  print the command line that starts each server
@@ -51,6 +53,7 @@
 set -euo pipefail
 
 duration=10
+requests=
 clients=8
 streams=10
 pipeline=1
@@ -64,9 +67,10 @@ verbose=0
 scheme=https
 independent=()
 
-while getopts "D:c:m:M:t:ip:u:P2nNvh" opt; do
+while getopts "D:n:c:m:M:t:ip:u:P2BNvh" opt; do
    case $opt in
-   D) duration=$OPTARG ;;
+   D) duration=$OPTARG requests= ;;
+   n) requests=$OPTARG ;;
    c) clients=$OPTARG ;;
    m) streams=$OPTARG ;;
    M) pipeline=$OPTARG ;;
@@ -76,12 +80,23 @@ while getopts "D:c:m:M:t:ip:u:P2nNvh" opt; do
    u) path=$OPTARG ;;
    P) scheme=http ;;
    2) h2v2=1 ;;
-   n) build=0 ;;
+   B) build=0 ;;
    N) nghttpd=0 ;;
    v) verbose=1 ;;
    *) sed -n '/^set /q; 3,$p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
    esac
 done
+
+# h2load ignores -n when -D is given, so a run is measured by one or the other
+if [[ -n $requests ]]; then
+   if ! [[ $requests =~ ^[0-9]+$ ]] || ((requests < clients)); then
+      echo "error: -n wants a number of requests no smaller than the clients ($clients)" >&2
+      exit 2
+   fi
+   measure=(-n "$requests")
+else
+   measure=(-D "$duration")
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -171,7 +186,7 @@ for server in "${servers[@]}"; do
          done
       } >&2
    elif [[ ! -x $tree/src/server ]]; then
-      echo "error: $tree/src/server does not exist, run without -n" >&2
+      echo "error: $tree/src/server does not exist, run without -B" >&2
       exit 1
    fi
 done
@@ -256,9 +271,9 @@ for server in "${servers[@]}"; do
    for proto in "${protocols[@]}"; do
       # nghttpd serves HTTP/2 only, and the h2v2 builds differ from the others only in HTTP/2
       [[ $server == @(nghttpd*|*-h2v2) && $proto != h2 ]] && continue
-      args=(-D "$duration" -c "$clients" -m "$streams" -t "$h2load_threads")
+      args=("${measure[@]}" -c "$clients" -m "$streams" -t "$h2load_threads")
       case $proto in
-      h1) args=(--h1 -D "$duration" -c "$clients" -m "$pipeline" -t "$h2load_threads") ;;
+      h1) args=(--h1 "${measure[@]}" -c "$clients" -m "$pipeline" -t "$h2load_threads") ;;
       h3) args+=(--h3) ;;
       esac
       log=$out/h2load-$server-$proto.log
@@ -275,7 +290,9 @@ for server in "${servers[@]}"; do
 done
 
 echo
-echo "h2load -D ${duration}s -c $clients -m $streams -t $h2load_threads (h1: -m $pipeline)," \
+measured="-D ${duration}s"
+[[ -n $requests ]] && measured="-n $requests"
+echo "h2load $measured -c $clients -m $streams -t $h2load_threads (h1: -m $pipeline)," \
    "$scheme://127.0.0.1:$port$path, server threads: $threads${independent:+ (independent)}"
 echo
 # rel is req/s relative to the asio build's of the same protocol, its own 1.00 included
