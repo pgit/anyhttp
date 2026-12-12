@@ -39,9 +39,11 @@
 #include <cassert>
 #include <cerrno>
 #include <chrono>
+#include <concepts>
 #include <exception>
 #include <limits>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace anyhttp::inline asio
@@ -324,6 +326,15 @@ auto initiate(Init&& init)
 
 /// \endcond
 
+/**
+ * A function that returns a `Task<void>`, which launch() takes in place of the task itself: usually
+ * a lambda that is a coroutine and captures something.
+ */
+template <typename F>
+concept TaskFunction = requires(std::decay_t<F>& function) {
+   { function() } -> std::same_as<Task<void>>;
+};
+
 /// Starts \p task on \p executor, detached: nobody waits for it, and what it throws is dropped.
 /// \param executor What to run it on.
 /// \param task What to run.
@@ -341,6 +352,39 @@ template <typename F>
 inline void launch(const Executor& executor, Task<void> task, F&& on_done)
 {
    boost::asio::co_spawn(executor, std::move(task), std::forward<F>(on_done));
+}
+
+/**
+ * Calls \p function on \p executor and runs the task it returns, detached. The function is kept
+ * until that task is done, so that a lambda may be a coroutine and have captures:
+ *
+ * \code
+ * launch(executor, [client]() -> Task<void> { ... });
+ * \endcode
+ *
+ * Mind that the lambda is passed, not called. A coroutine's frame does not hold the captures of the
+ * lambda it was made from, only refers to them: with <tt>[client]() -> Task<void> { ... }()</tt>,
+ * they are gone once launch() has returned, while the task still runs.
+ *
+ * \param executor What to run it on.
+ * \param function What to call, and to keep.
+ */
+template <TaskFunction F>
+inline void launch(const Executor& executor, F&& function)
+{
+   boost::asio::co_spawn(executor, std::forward<F>(function), boost::asio::detached);
+}
+
+/// Calls \p function on \p executor, runs the task it returns, keeping the function until that is
+/// done, and then calls \p on_done with what either threw, if anything:
+/// <tt>void(const std::exception_ptr&)</tt>.
+/// \param executor What to run it on.
+/// \param function What to call, and to keep.
+/// \param on_done What to call when it is done.
+template <TaskFunction F, typename OnDone>
+inline void launch(const Executor& executor, F&& function, OnDone&& on_done)
+{
+   boost::asio::co_spawn(executor, std::forward<F>(function), std::forward<OnDone>(on_done));
 }
 
 /// \cond internal

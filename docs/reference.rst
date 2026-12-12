@@ -276,6 +276,15 @@ Coroutines
 
 .. doxygenfunction:: anyhttp::launch(const Executor &executor, Task<void> task, F &&on_done)
 
+.. doxygenfunction:: anyhttp::launch(const Executor &executor, F &&function)
+
+.. doxygenfunction:: anyhttp::launch(const Executor &executor, F &&function, OnDone &&on_done)
+
+.. cpp:concept:: template <typename F> anyhttp::TaskFunction
+
+   A function that returns a ``Task<void>``, which ``launch()`` takes in place of the task itself:
+   usually a lambda that is a coroutine and captures something.
+
 .. doxygenfunction:: anyhttp::delay
 
 .. doxygenfunction:: anyhttp::when_both

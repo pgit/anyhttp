@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -94,6 +95,90 @@ private:
 } // namespace
 
 // =================================================================================================
+
+//
+// A coroutine's frame refers to the closure of the lambda it was made from, it does not hold it. So
+// a lambda with captures is passed to launch(), which keeps it, rather than called in the argument:
+// "[p]() -> Task<void> { ... }()" destroys the closure when launch() returns, before the task is
+// done.
+//
+// The coroutines yield before they look at what they have captured: ASAN tells if it is gone.
+//
+TEST(Runtime, CapturingCoroutines)
+{
+   IoContext context;
+   std::vector<int> seen;
+
+   launch(context.get_executor(), [&seen, p = std::make_unique<int>(1)]() -> Task<void> {
+      co_await yield_now();
+      seen.push_back(*p);
+   });
+
+   // An lvalue is copied.
+   {
+      auto function = [&seen, p = std::make_shared<int>(2)]() -> Task<void> {
+         co_await yield_now();
+         seen.push_back(*p);
+      };
+      launch(context.get_executor(), function);
+   }
+
+   // This one may be called: an explicit object parameter by value puts the closure in the frame.
+   launch(context.get_executor(), [&seen, p = std::make_unique<int>(3)](this auto) -> Task<void> {
+      co_await yield_now();
+      seen.push_back(*p);
+   }());
+
+   context.run();
+   EXPECT_THAT(seen, UnorderedElementsAre(1, 2, 3));
+}
+
+TEST(Runtime, WHEN_a_launched_function_is_done_THEN_its_captures_are_released)
+{
+   IoContext context;
+   auto captured = std::make_shared<int>(42);
+   bool done = false;
+
+   launch(
+      context.get_executor(),
+      [captured]() -> Task<void> {
+         co_await yield_now();
+         EXPECT_EQ(captured.use_count(), 2);
+      },
+      [&](const std::exception_ptr& ep) {
+         EXPECT_FALSE(ep);
+         done = true;
+      });
+   EXPECT_EQ(captured.use_count(), 2);
+   context.run();
+
+   EXPECT_TRUE(done);
+   EXPECT_EQ(captured.use_count(), 1);
+}
+
+TEST(Runtime, WHEN_a_launched_function_throws_THEN_on_done_gets_the_exception)
+{
+   IoContext context;
+   std::vector<error_code> errors;
+   auto on_done = [&](const std::exception_ptr& ep) { errors.push_back(code(ep)); };
+
+   // from the coroutine
+   launch(
+      context.get_executor(),
+      [ec = make_error_code(errc::broken_pipe)]() -> Task<void> {
+         co_await yield_now();
+         throw_error(ec);
+      },
+      on_done);
+
+   // from the function itself, which is no coroutine and never returns a task
+   launch(
+      context.get_executor(),
+      [ec = make_error_code(errc::timed_out)]() -> Task<void> { throw_error(ec); }, on_done);
+
+   context.run();
+   EXPECT_THAT(errors, UnorderedElementsAre(errc::broken_pipe, errc::timed_out));
+}
 
 TEST(Runtime, WHEN_delay_is_cancelled_THEN_it_completes_right_away_with_canceled)
 {
