@@ -331,7 +331,7 @@ Each of these cost real debugging time. The symptom column is what you will actu
 |---|---|---|
 | `async_mutex::lock()` returns `results<>` and leaves the mutex **held** | the second caller blocks forever at 0% CPU | `auto [ec, guard] = co_await m.scoped_lock();` |
 | An event is cleared after the operation that raced its `set()` | a silent hang under load | `clear()` at the top of the loop (§3.1) |
-| A capturing coroutine lambda is invoked as a temporary, `[&]() -> task<> {...}()` | captures dangle after the first suspension | use free coroutine functions with parameters (`12d343f`) |
+| A capturing coroutine lambda is invoked as a temporary, `[&]() -> task<> {...}()` | captures dangle after the first suspension | use free coroutine functions with parameters (`12d343f`), or pass the lambda uncalled to `launch()`, which keeps it until its task is done, as ASIO's `co_spawn()` does |
 | `corosio::timeout()` on a composite operation | the value you get back is default-constructed, so progress is lost | report progress through an out-parameter (`count_into`, `send_into`) |
 | `timeout()` skipped the inner awaitable's `await_ready()` | a segfault from `any_read_stream` (corosio#327, since fixed) | keep `test/issue_any_read_stream_timeout.cpp` |
 | `openssl_stream` read and write in flight together | deadlock (corosio#330, fixed by #331) | keep `test/issue_tls_full_duplex.cpp` |

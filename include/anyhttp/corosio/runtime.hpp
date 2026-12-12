@@ -40,6 +40,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <concepts>
 #include <coroutine>
 #include <exception>
 #include <functional>
@@ -341,6 +342,28 @@ auto initiate(Init&& init)
    return detail::Initiation<Signature, std::decay_t<Init>>(std::forward<Init>(init));
 }
 
+/// A function that returns a `Task<void>`, see asio/runtime.hpp.
+template <typename F>
+concept TaskFunction = requires(std::decay_t<F>& function) {
+   { function() } -> std::same_as<Task<void>>;
+};
+
+namespace detail
+{
+/**
+ * The task \p function returns, with the function in the frame around it. capy::run_async() takes
+ * only a task, where ASIO's co_spawn() takes the function as well, and keeps it.
+ *
+ * Revisit when there is a fix for C++20 / https://github.com/cppalliance/corosio/issues/376
+ *
+ */
+template <typename F>
+Task<void> call_and_keep(F function)
+{
+   co_await function();
+}
+} // namespace detail
+
 /// Starts \p task on \p executor, detached: nobody waits for it, and what it throws is dropped.
 inline void launch(const Executor& executor, Task<void> task)
 {
@@ -360,6 +383,22 @@ inline void launch(const Executor& executor, Task<void> task, F&& on_done)
       [done](std::exception_ptr ep) noexcept { //
          (*done)(ep);
       })(std::move(task));
+}
+
+/// Calls \p function on \p executor and runs the task it returns, detached. The function is kept
+/// until that task is done, so a lambda may have captures, see asio/runtime.hpp.
+template <TaskFunction F>
+inline void launch(const Executor& executor, F&& function)
+{
+   launch(executor, detail::call_and_keep<std::decay_t<F>>(std::forward<F>(function)));
+}
+
+/// The same, and calls \p on_done with what the function or its task threw, if anything.
+template <TaskFunction F, typename OnDone>
+inline void launch(const Executor& executor, F&& function, OnDone&& on_done)
+{
+   launch(executor, detail::call_and_keep<std::decay_t<F>>(std::forward<F>(function)),
+          std::forward<OnDone>(on_done));
 }
 
 /**
