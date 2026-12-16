@@ -29,11 +29,15 @@ Session::Session(Session&& other) noexcept : impl(std::move(other.impl))
 
 Session& Session::operator=(Session&& other) noexcept
 {
+   //
+   // The session assigned over ends as a destroyed one does: dropping the handle alone would leave
+   // its connection open, as do_session() holds on to it.
+   //
    if (this != &other)
    {
+      reset();
       impl = std::move(other.impl);
    }
-   logd("Session::move: use_count={}", impl.use_count());
    return *this;
 }
 
