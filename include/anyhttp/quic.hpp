@@ -322,6 +322,21 @@ public:
    /// Releases the connection, closing it, as the destructor does.
    void reset() noexcept;
 
+   /**
+    * Closes the connection, as \c reset() does, and waits until the coroutine that drives it is
+    * over. Once this has completed, nothing of a connection that \c connect() made runs any more,
+    * and the context has no work left of it. On the server, the connection is the server's to run:
+    * there, this closes it, and Server::join() is what waits for it.
+    *
+    * The handle is empty from the call on. The caller's own cancellation does not cut the wait
+    * short. Without a connection, there is nothing to wait for.
+    *
+    * <tt>co_await connection.join();</tt>
+    *
+    * \return What to await.
+    */
+   Task<void> join();
+
 private:
    void async_open_stream_any(OpenStreamHandler&& handler);
    void async_accept_stream_any(AcceptStreamHandler&& handler);

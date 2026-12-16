@@ -15,6 +15,7 @@
 #include <boost/asio/awaitable.hpp>
 #include <boost/asio/bind_cancellation_slot.hpp>
 #include <boost/asio/bind_executor.hpp>
+#include <boost/asio/cancellation_signal.hpp>
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/deferred.hpp>
 #include <boost/asio/detached.hpp>
@@ -30,6 +31,7 @@
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/this_coro.hpp>
+#include <boost/asio/use_awaitable.hpp>
 #include <boost/system/errc.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/system/system_error.hpp>
@@ -42,9 +44,13 @@
 #include <concepts>
 #include <exception>
 #include <limits>
+#include <memory>
+#include <mutex>
+#include <set>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace anyhttp::inline asio
 {
@@ -632,6 +638,231 @@ public:
 
 private:
    boost::asio::steady_timer timer_;
+};
+
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * Counts the tasks it has launched, so that they can be joined: \c join() completes once every one
+ * of them is through. A task that launch() starts on its own is detached, and nobody can tell when
+ * it is over; a scope is what an object that starts work of its own uses to give its owner a point
+ * at which all of it is over. It is the "counting scope" of P3149, for coroutines.
+ *
+ * The scope has a stop request of its own, which every task it runs gets: \c request_stop()
+ * cancels each of them, with the terminal kind of cancellation, as a cancelled caller would, and a
+ * task that comes along after that is cancelled as it starts. Tasks that end by other means,
+ * because their owner closes what they wait on, can be counted by a scope nobody stops.
+ *
+ * A copy is the same scope: it counts, stops and joins the same tasks. The tasks may run on any
+ * executor, and end on any thread, but each of them on a strand when the context runs on several,
+ * as the cancellation is delivered there. \c join() waits on the scope's own executor, which is to
+ * be a strand then, too. Destroying the last copy while tasks are still running leaves them
+ * running, detached.
+ */
+class Scope
+{
+public:
+   /// A scope that joins on \p executor. Only an Executor itself, not what converts to one: that
+   /// would be a scope, too, while it is being copied.
+   template <std::same_as<Executor> E>
+   explicit Scope(E executor) : state_(std::make_shared<State>(std::move(executor)))
+   {
+   }
+
+   /// Starts \p task on \p executor, counted, and with the scope's stop request.
+   void launch(const Executor& executor, Task<void> task)
+   {
+      launch(executor, std::move(task), [](const std::exception_ptr&) noexcept {});
+   }
+
+   /// The same, and calls \p on_done with what the task threw, if anything, before it is no
+   /// longer counted.
+   template <typename F>
+   void launch(const Executor& executor, Task<void> task, F&& on_done)
+   {
+      auto child = state_->add(executor);
+      boost::asio::co_spawn(
+         executor, std::move(task),
+         boost::asio::bind_cancellation_slot(
+            child->signal.slot(), [state = state_, child, on_done = std::forward<F>(on_done)](
+                                     const std::exception_ptr& ex) mutable {
+               child->done = true;
+               Remove remove{state, child};
+               on_done(ex);
+            }));
+      state_->stop_if_requested(child);
+   }
+
+   /**
+    * Awaits \p task on the caller's executor, counted, and with the scope's stop request instead
+    * of the caller's: for a task that is part of another one, but has to be stopped when the scope
+    * is, as a request handler that a connection awaits. Rethrows what the task threw.
+    */
+   Task<void> run(Task<void> task) { return run(state_, std::move(task)); }
+
+   /// Requests every task the scope runs to stop, and those it is going to run from now on.
+   void request_stop() { state_->request_stop(); }
+
+   /**
+    * Waits until no task is left, on the scope's executor. Only one coroutine may join at a time.
+    *
+    * The caller's cancellation does not reach the wait: it waits for the end of what has to end,
+    * and returning before that would defeat its purpose. Stopping the tasks is what
+    * \c request_stop() is for. A coroutine that has been cancelled already resets its cancellation
+    * first (reset_cancellation()), as with everything it awaits.
+    */
+   Task<void> join() { return join({*this}); }
+
+   /**
+    * Joins each of \p scopes in turn, as one wait that the caller's cancellation does not reach:
+    * awaiting one join after the other would not do in ASIO, where a coroutine that has been
+    * cancelled during the first one throws from the second.
+    */
+   static Task<void> join(std::vector<Scope> scopes)
+   {
+      assert(!scopes.empty());
+      auto executor = scopes.front().state_->executor;
+      return boost::asio::co_spawn(
+         std::move(executor), wait_all(std::move(scopes)),
+         boost::asio::bind_cancellation_slot(boost::asio::cancellation_slot(),
+                                             boost::asio::use_awaitable));
+   }
+
+private:
+   /// A task of the scope, with what cancels it.
+   struct Child
+   {
+      explicit Child(Executor executor) : executor(std::move(executor)) {}
+
+      Executor executor;
+      boost::asio::cancellation_signal signal;
+      bool done = false; ///< on executor: the signal has nobody to reach any more
+   };
+
+   /// Shared with the tasks' completion handlers, which may run after the last copy is gone.
+   struct State : std::enable_shared_from_this<State>
+   {
+      explicit State(Executor executor) : executor(std::move(executor)) {}
+
+      std::shared_ptr<Child> add(const Executor& executor)
+      {
+         auto child = std::make_shared<Child>(executor);
+         auto lock = std::lock_guard(mutex);
+         children.insert(child);
+         return child;
+      }
+
+      void remove(const std::shared_ptr<Child>& child)
+      {
+         {
+            auto lock = std::lock_guard(mutex);
+            children.erase(child);
+            if (!children.empty())
+               return;
+         }
+         dispatch_to(executor, [self = shared_from_this()] { self->done.set(); });
+      }
+
+      bool empty()
+      {
+         auto lock = std::lock_guard(mutex);
+         return children.empty();
+      }
+
+      void request_stop()
+      {
+         std::vector<std::shared_ptr<Child>> stopping;
+         {
+            auto lock = std::lock_guard(mutex);
+            stopped = true;
+            stopping.assign(children.begin(), children.end());
+         }
+         for (auto& child : stopping)
+            stop(child);
+      }
+
+      void stop_if_requested(const std::shared_ptr<Child>& child)
+      {
+         auto lock = std::unique_lock(mutex);
+         if (!stopped)
+            return;
+         lock.unlock();
+         stop(child);
+      }
+
+      //
+      // Posted, never dispatched: the task may be about to start the operation the cancellation is
+      // for, see run(), and a signal reaches only what has been started. A task that is through
+      // has left nothing in its slot that could take the signal.
+      //
+      static void stop(const std::shared_ptr<Child>& child)
+      {
+         run_later(child->executor, [child] {
+            if (!child->done)
+               child->signal.emit(boost::asio::cancellation_type::terminal);
+         });
+      }
+
+      Executor executor;
+      std::mutex mutex;
+      std::set<std::shared_ptr<Child>> children;
+      bool stopped = false;
+      Event done; ///< on executor: set when the last child is gone
+   };
+
+   /// Removes a child once its completion handler is through, whatever that does.
+   struct Remove
+   {
+      ~Remove() { state->remove(child); }
+      std::shared_ptr<State> state;
+      std::shared_ptr<Child> child;
+   };
+
+   static Task<void> run(std::shared_ptr<State> state, Task<void> task)
+   {
+      const Executor executor = co_await boost::asio::this_coro::executor;
+      auto child = state->add(executor);
+      Remove remove{state, child};
+      state->stop_if_requested(child);
+      std::exception_ptr ex;
+      try
+      {
+         co_await boost::asio::co_spawn(
+            executor, std::move(task),
+            boost::asio::bind_cancellation_slot(child->signal.slot(), boost::asio::use_awaitable));
+      }
+      catch (...)
+      {
+         ex = std::current_exception();
+      }
+      child->done = true;
+      if (ex)
+         std::rethrow_exception(ex);
+   }
+
+   static Task<void> wait_all(std::vector<Scope> scopes)
+   {
+      for (auto& scope : scopes)
+      {
+         auto executor = scope.state_->executor;
+         co_await boost::asio::co_spawn(std::move(executor), wait(scope.state_),
+                                        boost::asio::use_awaitable);
+      }
+   }
+
+   static Task<void> wait(std::shared_ptr<State> state)
+   {
+      for (;;)
+      {
+         state->done.clear();
+         if (state->empty())
+            co_return;
+         auto [ec] = co_await state->done.wait();
+         std::ignore = ec;
+      }
+   }
+
+   std::shared_ptr<State> state_;
 };
 
 // =================================================================================================

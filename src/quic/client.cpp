@@ -508,14 +508,15 @@ Task<std::shared_ptr<QuicSession>> async_connect(Executor executor,
 
       std::shared_ptr<Session::Impl> impl = session;
 
-      launch(executor, impl->do_session(Buffer{}),
-             [impl, prefix = session->log_prefix()](const std::exception_ptr& ex) mutable {
-                if (ex)
-                   logw("[{}] client run: {}", prefix, what(ex));
-                else
-                   logi("[{}] client run: done", prefix);
-                impl.reset();
-             });
+      impl->background().launch(
+         executor, impl->do_session(Buffer{}),
+         [impl, prefix = session->log_prefix()](const std::exception_ptr& ex) mutable {
+            if (ex)
+               logw("[{}] client run: {}", prefix, what(ex));
+            else
+               logi("[{}] client run: done", prefix);
+            impl.reset();
+         });
 
       //
       // The wait ends when the handshake has gotten far enough, when the connection has failed or
@@ -528,9 +529,13 @@ Task<std::shared_ptr<QuicSession>> async_connect(Executor executor,
       //
       // Nobody is going to use this session any more, and nothing else would end it: left alone,
       // it goes on sending to the peer until the idle timeout, and keeps the context from running
-      // dry until then. A connection that has failed by itself is closed already.
+      // dry until then. A connection that has failed by itself is closed already. Its do_session()
+      // ends with it, and is waited for, so that nothing of a failed attempt is left running --
+      // after a cancellation, too, which the join does not see.
       //
       session->destroy();
+      co_await reset_cancellation();
+      co_await session->background().join();
       if (ec)
          throw_error(ec);
       logi("[{}] connecting to {} failed", session->log_prefix(), endpoint);

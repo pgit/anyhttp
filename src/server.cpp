@@ -113,6 +113,8 @@ void Server::on_quic(quic::Config config, quic::ConnectionHandler handler)
 
 Executor Server::get_executor() const noexcept { return impl->get_executor(); }
 
+Task<void> Server::join() { return Impl::join(std::exchange(impl, nullptr)); }
+
 TcpEndpoint Server::local_endpoint() const { return impl->local_endpoint(); }
 
 // =================================================================================================

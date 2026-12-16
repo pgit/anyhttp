@@ -11,6 +11,7 @@
 #include <ngtcp2/ngtcp2.h>
 
 #include <algorithm>
+#include <cassert>
 #include <memory>
 #include <utility>
 
@@ -54,9 +55,12 @@ uint64_t PlainStream::stop_sending_error_code() const noexcept
 
 // =================================================================================================
 
-StreamApplication::StreamApplication(QuicSession& session, Config config, ConnectionHandler handler)
-   : QuicApplication(session), config_(std::move(config)), handler_(std::move(handler))
+StreamApplication::StreamApplication(QuicSession& session, Config config, ConnectionHandler handler,
+                                     std::optional<Scope> handlers)
+   : QuicApplication(session), config_(std::move(config)), handler_(std::move(handler)),
+     handlers_(std::move(handlers))
 {
+   assert(!handler_ || handlers_);
 }
 
 StreamApplication::~StreamApplication() = default;
@@ -102,11 +106,11 @@ int StreamApplication::on_ready()
       if (closed_ec_)
          return; // gone before it got going
       auto connection = Connection{std::make_shared<Connection::Impl>(std::move(session), *this)};
-      launch(session_.get_executor(), handler_(std::move(connection)),
-             [prefix = session_.log_prefix()](const std::exception_ptr& ex) {
-                if (ex)
-                   logw("[{}] connection handler: {}", prefix, what(ex));
-             });
+      handlers_->launch(session_.get_executor(), handler_(std::move(connection)),
+                        [prefix = session_.log_prefix()](const std::exception_ptr& ex) {
+                           if (ex)
+                              logw("[{}] connection handler: {}", prefix, what(ex));
+                        });
    });
    return 0;
 }
@@ -495,12 +499,13 @@ Connection::Impl::~Impl() { session->close_connection(0); }
 
 // =================================================================================================
 
-ApplicationFactory make_stream_application(Config config, ConnectionHandler handler)
+ApplicationFactory make_stream_application(Config config, ConnectionHandler handler, Scope handlers)
 {
-   return [config = std::move(config),
-           handler = std::move(handler)](QuicSession& session) -> std::unique_ptr<QuicApplication> {
-      return std::make_unique<StreamApplication>(session, config, handler);
-   };
+   return
+      [config = std::move(config), handler = std::move(handler),
+       handlers = std::move(handlers)](QuicSession& session) -> std::unique_ptr<QuicApplication> {
+         return std::make_unique<StreamApplication>(session, config, handler, handlers);
+      };
 }
 
 // =================================================================================================

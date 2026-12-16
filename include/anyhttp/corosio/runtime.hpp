@@ -45,6 +45,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stop_token>
 #include <system_error>
@@ -52,6 +53,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace anyhttp::inline corosio
 {
@@ -662,6 +664,132 @@ public:
 private:
    Executor executor_;
    std::optional<std::stop_source> stop_;
+};
+
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * Counts the tasks it has launched, so that they can be joined, see asio/runtime.hpp. The scope's
+ * stop request is a \c std::stop_source, whose token every task it runs gets.
+ */
+class Scope
+{
+public:
+   /// A scope that joins on \p executor. Only an Executor itself, not what converts to one: that
+   /// would be a scope, too, while it is being copied.
+   template <std::same_as<Executor> E>
+   explicit Scope(E executor) : state_(std::make_shared<State>(std::move(executor)))
+   {
+   }
+
+   /// Starts \p task on \p executor, counted, and with the scope's stop token.
+   void launch(const Executor& executor, Task<void> task)
+   {
+      launch(executor, std::move(task), [](const std::exception_ptr&) noexcept {});
+   }
+
+   /// The same, and calls \p on_done with what the task threw, if anything, before it is no
+   /// longer counted.
+   template <typename F>
+   void launch(const Executor& executor, Task<void> task, F&& on_done)
+   {
+      state_->add();
+      auto done = std::make_shared<std::decay_t<F>>(std::forward<F>(on_done));
+      capy::run_async(
+         executor, state_->stop.get_token(),
+         [state = state_, done]() noexcept {
+            Remove remove{state};
+            (*done)(std::exception_ptr{});
+         },
+         [state = state_, done](std::exception_ptr ex) noexcept {
+            Remove remove{state};
+            (*done)(ex);
+         })(std::move(task));
+   }
+
+   /// Awaits \p task on the caller's executor, counted, and with the scope's stop token instead of
+   /// the caller's, see asio/runtime.hpp. Rethrows what the task threw.
+   Task<void> run(Task<void> task) { return run(state_, std::move(task)); }
+
+   /// Requests every task the scope runs to stop, and those it is going to run from now on.
+   void request_stop() { state_->stop.request_stop(); }
+
+   /// Waits until no task is left, on the scope's executor and with no stop token, see
+   /// asio/runtime.hpp. Only one coroutine may join at a time.
+   Task<void> join() { return join({*this}); }
+
+   /// Joins each of \p scopes in turn, see asio/runtime.hpp.
+   static Task<void> join(std::vector<Scope> scopes)
+   {
+      for (auto& scope : scopes)
+      {
+         auto executor = scope.state_->executor;
+         co_await capy::run(std::move(executor), std::stop_token{})(wait(scope.state_));
+      }
+   }
+
+private:
+   /// Shared with the tasks' completion handlers, which may run after the last copy is gone.
+   struct State : std::enable_shared_from_this<State>
+   {
+      explicit State(Executor executor) : executor(std::move(executor)) {}
+
+      void add()
+      {
+         auto lock = std::lock_guard(mutex);
+         ++count;
+      }
+
+      void remove()
+      {
+         {
+            auto lock = std::lock_guard(mutex);
+            if (--count)
+               return;
+         }
+         dispatch_to(executor, [self = shared_from_this()] { self->done.set(); });
+      }
+
+      bool empty()
+      {
+         auto lock = std::lock_guard(mutex);
+         return count == 0;
+      }
+
+      Executor executor;
+      std::mutex mutex;
+      size_t count = 0;
+      std::stop_source stop;
+      Event done; ///< on executor: set when the last task is gone
+   };
+
+   /// Uncounts a task once its completion handler is through, whatever that does.
+   struct Remove
+   {
+      ~Remove() { state->remove(); }
+      std::shared_ptr<State> state;
+   };
+
+   static Task<void> run(std::shared_ptr<State> state, Task<void> task)
+   {
+      state->add();
+      Remove remove{state};
+      co_await capy::run(state->stop.get_token())(std::move(task));
+   }
+
+   static Task<void> wait(std::shared_ptr<State> state)
+   {
+      for (;;)
+      {
+         state->done.clear();
+         if (state->empty())
+            co_return;
+         auto [ec] = co_await state->done.wait();
+         std::ignore = ec;
+      }
+   }
+
+   std::shared_ptr<State> state_;
 };
 
 // =================================================================================================

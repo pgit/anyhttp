@@ -293,19 +293,17 @@ Session Client::Impl::start_session(Protocol protocol, Stream&& stream)
    //        still come with pipelining or if it is refactored to have the parser and serializer
    //        in the session object itself.
    //
-   //        We do need a user interface to stop sessions, though. This should be the destructor
-   //        of the user-facing "Session" object. So we should use only the "impl" internally.
+   //        The user-facing "Session" stops it when it is destroyed, and Session::join() waits
+   //        until it is over, which is why it runs in the session's background scope.
    //
-#if 1
-   launch(executor_, impl->do_session(Buffer{}),
-          [impl, prefix](const std::exception_ptr& ex) mutable {
-             if (ex)
-                logw("[{}] client run: {}", prefix, what(ex));
-             else
-                logi("[{}] client run: done", prefix);
-             impl.reset();
-          });
-#endif
+   impl->background().launch(executor_, impl->do_session(Buffer{}),
+                             [impl, prefix](const std::exception_ptr& ex) mutable {
+                                if (ex)
+                                   logw("[{}] client run: {}", prefix, what(ex));
+                                else
+                                   logi("[{}] client run: done", prefix);
+                                impl.reset();
+                             });
 
    //
    // It's important to call this handler AFTER spawning the session, because stream

@@ -157,6 +157,8 @@ TEST_P(Guide, CancelAfter)
 
 TEST(GuideRunning, Stop) { snippets::run_for_a_while({.listen_address = "127.0.0.2", .port = 0}); }
 
+TEST(GuideRunning, Join) { snippets::run_and_join({.listen_address = "127.0.0.2", .port = 0}); }
+
 // not on COROSIO: docs/corosio-port-plan.md, step 8, has why this is for the threaded TSAN tree
 // only
 #if !ANYHTTP_COROSIO

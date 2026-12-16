@@ -23,8 +23,10 @@ class QuicSession;
 /// Makes the protocol running on top of `session`, see QuicApplication.
 using ApplicationFactory = std::function<std::unique_ptr<QuicApplication>(QuicSession& session)>;
 
-/// Plain streams for QuicServer::add_application(): each connection goes to `handler`.
-ApplicationFactory make_stream_application(Config config, ConnectionHandler handler);
+/// Plain streams for QuicServer::add_application(): each connection goes to `handler`, which runs
+/// in `handlers`, the server's.
+ApplicationFactory make_stream_application(Config config, ConnectionHandler handler,
+                                           Scope handlers);
 
 // =================================================================================================
 

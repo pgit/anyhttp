@@ -77,6 +77,17 @@ public:
    void start();
    void destroy();
 
+   /// Destroys \p self and stops the request handlers right away, and returns what waits until
+   /// all of it is over, see Server::join(). Nothing to wait for without a server.
+   static Task<void> join(std::shared_ptr<Impl> self);
+
+   /// What the server runs that ends when it is destroyed: the accept and receive loops, which
+   /// wait for their connections, and the QUIC sessions.
+   Scope& loops() noexcept { return loops_; }
+
+   /// The request handlers and QUIC connection handlers, which join() stops.
+   Scope& handlers() noexcept { return handlers_; }
+
    bool listen_tcp();
 
    const Config& config() const { return config_; }
@@ -116,6 +127,8 @@ public:
    void remove_session(const std::shared_ptr<Session::Impl>& session);
 
 private:
+   static Task<void> joined(std::shared_ptr<Impl> self);
+
    Config config_;
 
    Executor executor_;
@@ -129,6 +142,13 @@ private:
    Executor accept_executor_;
    TcpAcceptor acceptor_;
    bool accept_stopped_ = false; ///< set by destroy(), on accept_executor_
+
+   //
+   // Every coroutine the server starts is counted in one of these, so that join() can wait for
+   // them: they join on accept_executor_, which is a strand where one is needed.
+   //
+   Scope loops_;
+   Scope handlers_;
    std::string alt_svc_;
 
    std::mutex session_mutex_;

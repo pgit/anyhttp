@@ -48,6 +48,25 @@ void Session::reset() noexcept
 
 Session::~Session() { reset(); }
 
+namespace
+{
+Task<void> join_session(std::shared_ptr<Session::Impl> impl)
+{
+   if (impl)
+      co_await impl->background().join();
+}
+} // namespace
+
+//
+// The connection is ended at the call, not once the wait is awaited, see Server::Impl::join().
+//
+Task<void> Session::join()
+{
+   if (impl)
+      impl->destroy();
+   return join_session(std::exchange(impl, nullptr));
+}
+
 // -------------------------------------------------------------------------------------------------
 
 Executor Session::get_executor() const noexcept { return impl->get_executor(); }

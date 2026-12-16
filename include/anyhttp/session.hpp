@@ -54,6 +54,21 @@ public:
    /// \return Whether this handle has a connection.
    explicit constexpr operator bool() const noexcept { return static_cast<bool>(impl); }
 
+   /**
+    * Ends the connection the abrupt way, as \ref reset() does, and waits until the coroutine that
+    * drives it is over. Once this has completed, nothing of the session runs any more, and the
+    * context has no work left of it. For an orderly end, \ref async_shutdown() comes first.
+    *
+    * The handle is empty from the call on. The caller's own cancellation does not cut the wait
+    * short: what it waits for has been stopped already, and is about to end. Without a
+    * connection, there is nothing to wait for.
+    *
+    * <tt>co_await session.join();</tt>
+    *
+    * \return What to await.
+    */
+   Task<void> join();
+
 public:
    /**
     * Submits a new request.

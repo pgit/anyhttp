@@ -374,6 +374,22 @@ public:
    /// \return Where the server listens, with the actual port if \ref Config::port was zero.
    TcpEndpoint local_endpoint() const;
 
+   /**
+    * Ends the server, as destroying it does, and waits until every coroutine it has started is
+    * over: the accept and receive loops, every connection, and every request and connection
+    * handler, each of which is cancelled. Once this has completed, nothing of the server runs any
+    * more, and the context has no work left of it.
+    *
+    * The handle is empty from the call on, as a moved-from one. The caller's own cancellation
+    * does not cut the wait short: what it waits for has been stopped already, and is about to
+    * end. Without a server, there is nothing to wait for.
+    *
+    * <tt>co_await server.join();</tt>
+    *
+    * \return What to await.
+    */
+   Task<void> join();
+
 private:
    std::shared_ptr<Impl> impl;
 };

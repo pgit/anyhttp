@@ -18,7 +18,7 @@
 //                 and to and from coroutines: initiate<Signature>(), launch()
 //    scheduling   yield_now(), run_later(), dispatch_to(), new_strand(), delay(), when_both(),
 //                 when_either(), reset_cancellation(), shielded()
-//    engines      Event, Timer
+//    engines      Event, Timer, Scope
 //
 // The buffers are the runtime's own, Asio's or capy's, so that a public header includes nothing of
 // Boost.Asio on COROSIO (test_public_headers.cpp). The generic and protocol code is written in

@@ -916,13 +916,14 @@ void NGHttp2Stream::on_request()
 
    auto& server = dynamic_cast<ServerReference&>(parent).server();
    if (header_limit_exceeded)
-      launch(get_executor(), header_fields_too_large(std::move(request), std::move(response)));
+      server.handlers().launch(get_executor(),
+                               header_fields_too_large(std::move(request), std::move(response)));
    else if (auto& handler = server.request_handler())
-      launch(get_executor(), handler(std::move(request), std::move(response)));
+      server.handlers().launch(get_executor(), handler(std::move(request), std::move(response)));
    else
    {
       mloge("on_request: no request handler!");
-      launch(get_executor(), not_found(std::move(response)));
+      server.handlers().launch(get_executor(), not_found(std::move(response)));
    }
 }
 
