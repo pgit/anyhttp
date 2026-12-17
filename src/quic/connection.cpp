@@ -182,6 +182,27 @@ void Connection::close(uint64_t code) noexcept
 
 void Connection::reset() noexcept { impl_.reset(); }
 
+namespace
+{
+Task<void> join_session(std::shared_ptr<QuicSession> session)
+{
+   if (session)
+      co_await session->background().join();
+}
+} // namespace
+
+//
+// The connection is closed at the call, not once the wait is awaited, see Server::Impl::join().
+//
+Task<void> Connection::join()
+{
+   std::shared_ptr<QuicSession> session;
+   if (impl_)
+      session = impl_->session;
+   impl_.reset(); // closes the connection, see ~Impl()
+   return join_session(std::move(session));
+}
+
 // =================================================================================================
 // connect()
 // =================================================================================================

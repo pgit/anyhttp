@@ -29,11 +29,15 @@ Session::Session(Session&& other) noexcept : impl(std::move(other.impl))
 
 Session& Session::operator=(Session&& other) noexcept
 {
+   //
+   // The session assigned over ends as a destroyed one does: dropping the handle alone would leave
+   // its connection open, as do_session() holds on to it.
+   //
    if (this != &other)
    {
+      reset();
       impl = std::move(other.impl);
    }
-   logd("Session::move: use_count={}", impl.use_count());
    return *this;
 }
 
@@ -47,6 +51,25 @@ void Session::reset() noexcept
 }
 
 Session::~Session() { reset(); }
+
+namespace
+{
+Task<void> join_session(std::shared_ptr<Session::Impl> impl)
+{
+   if (impl)
+      co_await impl->background().join();
+}
+} // namespace
+
+//
+// The connection is ended at the call, not once the wait is awaited, see Server::Impl::join().
+//
+Task<void> Session::join()
+{
+   if (impl)
+      impl->destroy();
+   return join_session(std::exchange(impl, nullptr));
+}
 
 // -------------------------------------------------------------------------------------------------
 

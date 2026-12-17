@@ -5,6 +5,7 @@
 #include "anyhttp/detail/flat_buffer.hpp"
 
 #include <memory>
+#include <optional>
 
 namespace anyhttp
 {
@@ -37,6 +38,18 @@ public:
    }
    virtual Task<void> do_session(Buffer&& data) = 0;
    virtual void destroy() noexcept = 0;
+
+   /// What a client's session runs on its own, its do_session(), so that Session::join() can wait
+   /// for it. Made on first use, on the session's executor, which is where it is to be used.
+   Scope& background()
+   {
+      if (!background_)
+         background_.emplace(get_executor());
+      return *background_;
+   }
+
+private:
+   std::optional<Scope> background_;
 };
 
 // =================================================================================================

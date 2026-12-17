@@ -1247,13 +1247,17 @@ Task<void> ServerSession<Stream>::do_session(Buffer&& buffer)
       //       queue of incoming requests, and one of outgoing responses that are written in turn
       //       while later ones are already being produced.
       //
+      // It runs in the server's scope of handlers all the same, which is what stops it when the
+      // server is joined, as it does the handlers of the other protocols.
+      //
       server::Request request_wrapper(std::move(reader));
       server::Response response_wrapper(std::move(writer));
       if (auto& handler = server().request_handler())
       {
          try
          {
-            co_await handler(std::move(request_wrapper), std::move(response_wrapper));
+            co_await server().handlers().run(
+               handler(std::move(request_wrapper), std::move(response_wrapper)));
          }
          catch (const system_error& e)
          {

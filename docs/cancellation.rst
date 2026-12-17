@@ -109,5 +109,10 @@ HTTP/2 by letting flow control stop the peer, so that a response can still go ou
 HTTP/1.1, where the rest of a body can't be skipped, by closing the connection.
 
 Destroying a :cpp:class:`Session`, or :cpp:func:`Session::reset`, ends the connection, see
-:doc:`programmers-guide`. None of this waits for anything or leaves anything running: what is still
-in progress on that message or session completes with an error.
+:doc:`programmers-guide`. None of this waits for anything: what is still in progress on that message
+or session completes with an error. The coroutine that drives the connection ends a little later; to
+wait for that, join the session instead, see :cpp:func:`Session::join`.
+
+A join is not cancelled by its caller: it waits for the end of what it has stopped already, and
+returning before that would defeat its purpose. On ASIO, a coroutine that has been cancelled throws
+from everything it awaits, a join included, until it awaits :cpp:func:`reset_cancellation`.

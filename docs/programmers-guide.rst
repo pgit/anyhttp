@@ -413,6 +413,12 @@ away:
 The one leads to the other: a shutdown that takes too long can be cancelled, which stops it waiting
 and leaves the session as it is, to be shut down again or destroyed, see :doc:`cancellation`.
 
+Destroying a session does not wait for the coroutine that drives its connection, which ends a little
+later, on its own. :cpp:func:`Session::join` ends the session as destroying it does, and completes
+once that coroutine is over too, so that nothing of the session is left running. The caller's
+cancellation does not cut it short. :cpp:func:`quic::Connection::join` does the same for a
+connection of plain QUIC streams.
+
 .. literalinclude:: snippets.cpp
    :language: cpp
    :start-after: // [shutdown]
@@ -435,6 +441,17 @@ that on the server's own executor, and then let the context run on until it retu
 A context has to run dry, on both I/O runtimes. What is suspended when it is destroyed mostly gets
 unwound, but not what waits on an object that only comes apart by running, and sessions do. HTTP/2
 and HTTP/3 leak without that drain.
+
+A coroutine that owns the server can wait for that end itself, with :cpp:func:`server::Server::join`.
+It destroys the server, cancels the request handlers that are still running, and completes once every
+coroutine the server has started is over: the accept and receive loops, the connections and the
+handlers. Nothing of the server is left to run then, which a plain destroy only gets to by running the
+context dry:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [join]
+   :end-before: // [join-end]
 
 Threads
 ^^^^^^^

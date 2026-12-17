@@ -64,4 +64,25 @@ TEST(SessionImpl, WHEN_backend_has_no_orderly_end_THEN_shutdown_is_not_supported
    EXPECT_FALSE(impl->destroyed) << "not supported is not a reason to end it the abrupt way";
 }
 
+// -------------------------------------------------------------------------------------------------
+
+//
+// A session that is assigned over ends its connection, as one that is destroyed does: its
+// do_session() holds on to it, so dropping the handle alone would leave the connection open.
+//
+TEST(SessionImpl, WHEN_session_is_assigned_over_THEN_its_connection_ends)
+{
+   IoContext context;
+   auto first = std::make_shared<BareSession>(context.get_executor());
+   auto second = std::make_shared<BareSession>(context.get_executor());
+
+   Session session{first};
+   session = Session{second};
+   EXPECT_TRUE(first->destroyed);
+   EXPECT_FALSE(second->destroyed);
+
+   session = std::move(session); // NOLINT: self-move leaves it as it is
+   EXPECT_FALSE(second->destroyed);
+}
+
 // =================================================================================================

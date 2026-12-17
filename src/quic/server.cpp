@@ -883,13 +883,14 @@ int QuicServerImpl::alpn_select_cb(SSL* ssl, const unsigned char** out, unsigned
 void QuicServerImpl::start()
 {
    // On the socket's strand, so that the loop and destroy()'s close() never race on the socket.
-   launch(executor_, udp_receive_loop(),
-          [self = shared_from_this(), owner = owner()](const std::exception_ptr& ex) {
-             if (ex)
-                logw("[{}] UDP receive loop: {}", self->log_prefix(), what(ex));
-             else
-                logi("[{}] UDP receive loop: done", self->log_prefix());
-          });
+   parent_.loops().launch(
+      executor_, udp_receive_loop(),
+      [self = shared_from_this(), owner = owner()](const std::exception_ptr& ex) {
+         if (ex)
+            logw("[{}] UDP receive loop: {}", self->log_prefix(), what(ex));
+         else
+            logi("[{}] UDP receive loop: done", self->log_prefix());
+      });
 }
 
 void QuicServerImpl::destroy()
@@ -1124,12 +1125,13 @@ void QuicServerImpl::process_quic_batch(const std::shared_ptr<QuicServerSession>
          return;
       }
 
-      launch(session->get_executor(), session->do_session({}),
-             [self = shared_from_this(), owner = owner(), session](const std::exception_ptr& ex) {
-                if (ex)
-                   logw("[{}] {}", session->log_prefix(), what(ex));
-                self->parent_.remove_session(session);
-             });
+      parent_.loops().launch(
+         session->get_executor(), session->do_session({}),
+         [self = shared_from_this(), owner = owner(), session](const std::exception_ptr& ex) {
+            if (ex)
+               logw("[{}] {}", session->log_prefix(), what(ex));
+            self->parent_.remove_session(session);
+         });
    }
 
    for (; next < batch.datagrams.size(); ++next)

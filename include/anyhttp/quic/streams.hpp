@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <span>
 #include <tuple>
 
@@ -62,10 +63,11 @@ class StreamApplication final : public QuicApplication
 {
 public:
    //
-   // `handler`, if given, gets the connection once it is up: that is the server's side. The client
-   // takes it from quic::connect().
+   // `handler`, if given, gets the connection once it is up, running in `handlers`: that is the
+   // server's side. The client takes it from quic::connect().
    //
-   StreamApplication(QuicSession& session, Config config, ConnectionHandler handler);
+   StreamApplication(QuicSession& session, Config config, ConnectionHandler handler,
+                     std::optional<Scope> handlers = std::nullopt);
    ~StreamApplication() override;
 
    const Config& config() const noexcept { return config_; }
@@ -129,6 +131,7 @@ private:
 private:
    Config config_;
    ConnectionHandler handler_;
+   std::optional<Scope> handlers_;
 
    std::deque<std::shared_ptr<PlainStream>> accept_queue_;
    AcceptStreamHandler accept_handler_;

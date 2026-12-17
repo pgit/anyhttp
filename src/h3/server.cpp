@@ -61,6 +61,9 @@ public:
       params.initial_max_streams_bidi = server_.config().max_concurrent_streams;
    }
 
+   /// Where the server counts its request handlers, see server::Server::Impl::handlers().
+   Scope& handlers() noexcept { return server_.handlers(); }
+
    const server::RequestHandler& request_handler() const noexcept
    {
       return server_.request_handler();
@@ -177,13 +180,14 @@ void Http3ServerStream::on_headers_complete()
 
    auto& app = static_cast<Http3ServerApplication&>(application);
    if (header_limit_exceeded)
-      launch(get_executor(), header_fields_too_large(std::move(request), std::move(response)));
+      app.handlers().launch(get_executor(),
+                            header_fields_too_large(std::move(request), std::move(response)));
    else if (auto& handler = app.request_handler())
-      launch(get_executor(), handler(std::move(request), std::move(response)));
+      app.handlers().launch(get_executor(), handler(std::move(request), std::move(response)));
    else
    {
       mloge("no request handler set");
-      launch(get_executor(), not_found(std::move(response)));
+      app.handlers().launch(get_executor(), not_found(std::move(response)));
    }
 }
 

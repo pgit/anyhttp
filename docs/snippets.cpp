@@ -320,6 +320,25 @@ inline void run_for_a_while(server::Config config)
 }
 // [stop-end]
 
+// [join]
+Task<void> serve_then_join(Executor executor, server::Config config,
+                           std::chrono::milliseconds duration)
+{
+   server::Server server(std::move(executor), std::move(config));
+   server.on_request(route);
+
+   std::ignore = co_await delay(duration);
+   co_await server.join(); // nothing of the server runs any more
+}
+
+inline void run_and_join(server::Config config)
+{
+   IoContext context;
+   launch(context.get_executor(), serve_then_join(context.get_executor(), config, 100ms));
+   context.run(); // returns once the join is through, with nothing left to run
+}
+// [join-end]
+
 // [threads]
 inline void run_on_threads(server::Config config, size_t count)
 {

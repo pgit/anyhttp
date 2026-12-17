@@ -56,7 +56,7 @@ Server::Impl::Impl(Executor executor, Config config)
      tls_context_(make_server_tls_context(config_.tls_certificate_chain, config_.tls_private_key,
                                           config_.tls_protocols, config_.tls_keylog_file)),
      accept_executor_(config_.use_strand ? new_strand(executor_) : executor_),
-     acceptor_(io::make_acceptor(executor_))
+     acceptor_(io::make_acceptor(executor_)), loops_(accept_executor_), handlers_(accept_executor_)
 {
    mlogi("ctor");
 
@@ -106,8 +106,8 @@ void Server::Impl::on_quic(quic::Config config, quic::ConnectionHandler handler)
       throw std::invalid_argument(std::format("on_quic: invalid ALPN '{}'", config.alpn));
    mlogi("serving plain QUIC streams for ALPN '{}'", config.alpn);
    auto alpn = config.alpn;
-   quic_->add_application(std::move(alpn),
-                          quic::make_stream_application(std::move(config), std::move(handler)));
+   quic_->add_application(std::move(alpn), quic::make_stream_application(
+                                              std::move(config), std::move(handler), handlers_));
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -125,13 +125,13 @@ void Server::Impl::start()
    // strand of its own anyway: it waits for the sessions to finish on a Signal, which COROSIO's
    // capy primitives allow only on an executor that never runs the waiter concurrently with itself.
    //
-   launch(accept_executor_, tcp_accept_loop(),
-          [self = shared_from_this()](const std::exception_ptr& ex) {
-             if (ex)
-                logw("[{}] TCP accept loop: {}", self->log_prefix(), what(ex));
-             else
-                logi("[{}] TCP accept loop: done", self->log_prefix());
-          });
+   loops_.launch(accept_executor_, tcp_accept_loop(),
+                 [self = shared_from_this()](const std::exception_ptr& ex) {
+                    if (ex)
+                       logw("[{}] TCP accept loop: {}", self->log_prefix(), what(ex));
+                    else
+                       logi("[{}] TCP accept loop: done", self->log_prefix());
+                 });
 
    if (quic_)
       quic_->start();
@@ -173,6 +173,35 @@ void Server::Impl::destroy()
 
    if (quic_)
       quic_->destroy();
+}
+
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * The stop is requested at the call, not once the wait is awaited: an ASIO coroutine that has been
+ * cancelled throws from the co_await before the wait ever starts, and the server has to have been
+ * destroyed all the same.
+ *
+ * The loops are joined first: they wait for their connections, which are what launch request
+ * handlers, so once they are over, no new handler can come along to be missed by the second join.
+ * An HTTP/1.1 connection awaits its handler, which is why the handlers are stopped before.
+ */
+Task<void> Server::Impl::join(std::shared_ptr<Impl> self)
+{
+   if (self)
+   {
+      self->destroy();
+      self->handlers_.request_stop();
+   }
+   return joined(std::move(self));
+}
+
+Task<void> Server::Impl::joined(std::shared_ptr<Impl> self)
+{
+   if (!self)
+      co_return;
+   co_await Scope::join({self->loops_, self->handlers_});
+   logi("[{}] joined", self->log_prefix());
 }
 
 // -------------------------------------------------------------------------------------------------
