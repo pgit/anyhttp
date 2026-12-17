@@ -192,13 +192,13 @@ foreach (option TESTS EXAMPLES BENCH)
 endforeach()
 FetchContent_Declare(capy
     GIT_REPOSITORY https://github.com/cppalliance/capy.git
-    GIT_TAG e889acc0639ac0628c516f9b86751877c79f8401
+    GIT_TAG 41298876bbe8f520ede7f9f7170ff239a92d8b72
     EXCLUDE_FROM_ALL)
 include(cmake/http.cmake)
 if (ANYHTTP_COROSIO)
     FetchContent_Declare(corosio
         GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-        GIT_TAG 99f70fa6d08ae14fb893aafc9064e2b5cbaa5ab8
+        GIT_TAG c54007a0e6f075d73bdd65772ffe2b9aba614ff4
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(capy http corosio)
     message(STATUS "Using I/O runtime: COROSIO (capy/corosio)")
