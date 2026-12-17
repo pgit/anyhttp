@@ -846,6 +846,10 @@ Task<void> H1Session<Stream>::end_connection(bool notify)
    // end of the data from a connection that was cut. Everything else has nothing to send here.
    // Cancelled, it is tried again next time, and sends what it has not sent yet.
    //
+   // A peer that answers our "close_notify" with a FIN alone, as Cloudflare and Google do, leaves
+   // it truncated. Nothing is lost by that: whatever we still wanted to read has been read by now,
+   // and RFC 9112, section 9.8 has a client take such an incomplete close for what it is.
+   //
    if (notify && !torn_down_)
    {
       if (cancelled(cancellation))
@@ -854,7 +858,10 @@ Task<void> H1Session<Stream>::end_connection(bool notify)
       {
          if (cancelled(cancellation))
             co_return;
-         mlogw("teardown: {}", ec.message());
+         if (io::is_truncated(ec))
+            mlogd("teardown: {}", ec.message());
+         else
+            mlogw("teardown: {}", ec.message());
       }
       torn_down_ = true;
    }
