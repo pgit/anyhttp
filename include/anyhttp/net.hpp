@@ -12,7 +12,8 @@
 //    I/O          io::read_some(), io::write(), io::peek(), io::receive(), io::wait_readable(),
 //                 in Asio's buffers on both runtimes
 //    Streams      SocketStream, stream_traits<>, get_socket(), is_tls(), io::shutdown(),
-//                 io::cancel(), io::close(), io::remote_endpoint(), async_teardown()
+//                 io::cancel(), io::close(), io::remote_endpoint(), io::session_stream(),
+//                 async_teardown()
 //    TCP          io::make_socket(), io::make_acceptor(), io::listen(), io::local_endpoint(),
 //                 io::accept(), io::no_delay(), io::buffer_sizes(), io::set_buffer_sizes(),
 //                 io::resolve(), io::connect()
@@ -77,6 +78,8 @@ namespace anyhttp::inline asio::io
  * The data is of no interest, not even decrypted: this reads the socket itself, by hand, as that
  * is what every stream type has in common.
  *
+ * The timeout is one of \p backend's timers, which calls back on \p executor, the caller's.
+ *
  * \p owner is what keeps \p stream alive: a timeout that expires as the peer ends its side may
  * still cancel the stream after this has returned (see Timer), and does nothing once \p owner is
  * gone.
@@ -85,10 +88,10 @@ namespace anyhttp::inline asio::io
  * may not have ended its side yet.
  */
 template <SocketStream Stream>
-Task<size_t> drain(Stream& stream, std::weak_ptr<const void> owner, const Executor& executor,
-                   std::chrono::steady_clock::duration timeout)
+Task<size_t> drain(Stream& stream, std::weak_ptr<const void> owner, const IoBackend& backend,
+                   const Executor& executor, std::chrono::steady_clock::duration timeout)
 {
-   Timer timer(executor);
+   Timer timer(backend, executor);
    timer.arm(timeout, [&stream, weak = std::move(owner)] {
       if (auto self = weak.lock())
          io::cancel(stream);

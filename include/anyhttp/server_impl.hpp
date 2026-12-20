@@ -68,7 +68,7 @@ public:
 class Server::Impl : public std::enable_shared_from_this<Server::Impl>
 {
 public:
-   Impl(Executor executor, Config config);
+   Impl(IoBackend backend, Config config);
    ~Impl();
 
    /// For log lines that belong to no connection, see anyhttp::log_prefix().
@@ -92,6 +92,9 @@ public:
 
    const Config& config() const { return config_; }
    Executor get_executor() const noexcept { return executor_; }
+
+   /// What makes the sockets, timers and strands of the server and its sessions.
+   const IoBackend& backend() const noexcept { return backend_; }
 
    //
    // The TLS context used for every TCP connection, see make_tls_server_context().
@@ -131,6 +134,7 @@ private:
 
    Config config_;
 
+   IoBackend backend_;
    Executor executor_;
    TlsContext tls_context_;
 

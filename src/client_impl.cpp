@@ -37,8 +37,8 @@ Response::Impl::~Impl() = default;
 
 // =================================================================================================
 
-Client::Impl::Impl(Executor executor, Config config)
-   : config_(std::move(config)), executor_(std::move(executor))
+Client::Impl::Impl(IoBackend backend, Config config)
+   : config_(std::move(config)), backend_(std::move(backend)), executor_(executor_of(backend_))
 {
    mlogi("ctor");
 }
@@ -126,7 +126,7 @@ void Client::Impl::async_connect(ConnectHandler handler)
 Task<std::vector<TcpEndpoint>> Client::Impl::resolve(std::string host, std::string port)
 {
    mlogd("resolving {}:{} ...", host, port);
-   auto [ec, endpoints] = co_await io::resolve(executor_, host, port);
+   auto [ec, endpoints] = co_await io::resolve(backend_, host, port);
    if (ec)
       throw_error(ec);
    for (auto& endpoint : endpoints)
@@ -175,7 +175,7 @@ Task<Session> Client::Impl::async_connect()
          mlogi("connecting to {}:{} over HTTP/3, as advertised by Alt-Svc", alt_host, alt->port);
          endpoints = co_await resolve(alt_host, alt->port);
          co_return Session{
-            co_await h3::async_connect_http3(executor_, std::move(endpoints), config())};
+            co_await h3::async_connect_http3(backend_, std::move(endpoints), config())};
       }
 
       endpoints = co_await resolve(host, port);
@@ -186,13 +186,12 @@ Task<Session> Client::Impl::async_connect()
    // handshake, ...) than the TCP-based h1/h2 paths below.
    //
    if (config().protocol == Protocol::h3)
-      co_return Session{
-         co_await h3::async_connect_http3(executor_, std::move(endpoints), config())};
+      co_return Session{co_await h3::async_connect_http3(backend_, std::move(endpoints), config())};
 
    //
    // Initiate connection.
    //
-   auto socket = io::make_socket(executor_);
+   auto socket = io::make_socket(backend_);
    auto [connect_ec, endpoint] =
       co_await io::connect(socket, std::move(endpoints), local, config().local_port);
    if (connect_ec)
@@ -240,7 +239,8 @@ Task<Session> Client::Impl::async_connect()
       //
       const auto alpn = io::alpn(tls);
       logi("[{}] connected over TLS ({})", prefix, io::tls_info(tls));
-      co_return start_session(alpn == "h2" ? Protocol::h2 : Protocol::h1, std::move(tls));
+      co_return start_session(alpn == "h2" ? Protocol::h2 : Protocol::h1,
+                              io::session_stream(std::move(tls)));
    }
 
    co_return start_session(config().protocol, std::move(socket));

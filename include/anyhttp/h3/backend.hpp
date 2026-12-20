@@ -26,7 +26,7 @@ quic::ApplicationFactory make_http3_application(server::Server::Impl& server);
 
 /// Connects to the first of `endpoints` that it can over QUIC, and returns the HTTP/3 session
 /// running on it.
-Task<std::shared_ptr<Session::Impl>> async_connect_http3(Executor executor,
+Task<std::shared_ptr<Session::Impl>> async_connect_http3(IoBackend backend,
                                                          std::vector<TcpEndpoint> endpoints,
                                                          const client::Config& config);
 

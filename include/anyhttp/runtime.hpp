@@ -19,6 +19,10 @@
 //    scheduling   yield_now(), run_later(), dispatch_to(), new_strand(), delay(), when_both(),
 //                 when_either(), reset_cancellation(), shielded()
 //    engines      Event, Timer, Scope
+//    backend      IoBackend, executor_of(), new_strand(): what makes the sockets, timers and
+//    strands.
+//                 On COROSIO, that is a bound_io_backend, see anyhttp/io_backend.hpp, and it is in
+//                 corosio/timer.hpp, with Timer, as those two build on the rest.
 //
 // The buffers are the runtime's own, Asio's or capy's, so that a public header includes nothing of
 // Boost.Asio on COROSIO (test_public_headers.cpp). The generic and protocol code is written in
@@ -33,6 +37,10 @@
 
 #if ANYHTTP_COROSIO
 #include "anyhttp/corosio/runtime.hpp"
+
+#include "anyhttp/io_backend.hpp"
+
+#include "anyhttp/corosio/timer.hpp"
 #else
 #include "anyhttp/asio/runtime.hpp"
 #endif

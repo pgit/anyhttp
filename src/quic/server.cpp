@@ -342,6 +342,7 @@ public:
    server::Server::Impl& parent() noexcept { return parent_; }
    const server::Config& config() const noexcept { return parent_.config(); }
    Executor get_executor() const noexcept { return parent_.get_executor(); }
+   const IoBackend& backend() const noexcept { return parent_.backend(); }
 
    //
    // The TLS context every QUIC connection is served from, created with this server rather than
@@ -401,8 +402,8 @@ private:
 // =================================================================================================
 
 QuicServerSession::QuicServerSession(QuicServerImpl& server, Endpoint ep, Address remote)
-   : quic::QuicSession(server.config().use_strand ? new_strand(server.get_executor())
-                                                  : server.get_executor()),
+   : quic::QuicSession(server.backend(), server.config().use_strand ? new_strand(server.backend())
+                                                                    : server.get_executor()),
      server_(server), ep_(ep), remote_(remote), no_gso_(server.config().disable_gso)
 {
    log_prefix_ = quic::log_prefix(Role::server, "quic", &remote_.su.sa, remote_.len); // until ALPN
@@ -785,8 +786,8 @@ void QuicServerSession::resend_conn_close()
 QuicServerImpl::QuicServerImpl(server::Server::Impl& parent, const UdpEndpoint& endpoint,
                                bool dual_stack)
    : parent_(parent), tls_(parent.config(), &QuicServerImpl::alpn_select_cb, this),
-     executor_(config().use_strand ? new_strand(parent.get_executor()) : parent.get_executor()),
-     socket_(io::make_udp_socket(executor_))
+     executor_(config().use_strand ? new_strand(parent.backend()) : parent.get_executor()),
+     socket_(io::make_udp_socket(parent.backend()))
 {
    if (auto ec = io::open(socket_, endpoint))
       throw_error(ec);

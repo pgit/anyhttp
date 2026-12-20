@@ -31,8 +31,8 @@ namespace anyhttp::quic
 
 // =================================================================================================
 
-QuicSession::QuicSession(const Executor& executor) // NOLINT(performance-unnecessary-value-param)
-   : executor_(executor), timer_(executor_), tx_buf_(64_k)
+QuicSession::QuicSession(const IoBackend& backend, const Executor& executor)
+   : executor_(executor), timer_(backend, executor_), tx_buf_(64_k)
 {
    ngtcp2_ccerr_default(&last_error_);
 }

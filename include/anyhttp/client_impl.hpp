@@ -55,13 +55,16 @@ public:
 class Client::Impl
 {
 public:
-   explicit Impl(Executor executor, Config config);
+   explicit Impl(IoBackend backend, Config config);
    ~Impl();
 
    /// For log lines that belong to no connection, see anyhttp::log_prefix().
    std::string log_prefix() const { return anyhttp::log_prefix(Role::client); }
 
    Executor get_executor() const noexcept { return executor_; }
+
+   /// What makes the sockets, timers and strands of the client and its sessions.
+   const IoBackend& backend() const noexcept { return backend_; }
 
 #if ANYHTTP_ASIO
    void async_connect(ConnectHandler handler);
@@ -110,6 +113,7 @@ private:
    Session start_session(Protocol protocol, Stream&& stream);
 
    Config config_;
+   IoBackend backend_;
    Executor executor_;
 
    //

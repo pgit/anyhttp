@@ -375,6 +375,27 @@ IoTask<Connection> connect(Executor executor, std::string host, std::string port
 IoTask<Connection> connect(Executor executor, std::vector<TcpEndpoint> endpoints, std::string host,
                            Config config);
 
+#if ANYHTTP_COROSIO
+/// \c connect() on the event loop of \p backend, which makes the sockets and timers. Those that
+/// take an executor are on corosio's.
+/// \param backend What the connection runs on.
+/// \param host The name or address of the server.
+/// \param port The port of the server.
+/// \param config The protocol, and how to speak it.
+/// \return The error and the connection.
+IoTask<Connection> connect(bound_io_backend backend, std::string host, std::string port,
+                           Config config);
+
+/// The same, to the first of \p endpoints that gets there.
+/// \param backend What the connection runs on.
+/// \param endpoints Where the server is, tried one after the other.
+/// \param host The name or address the server's certificate has to be valid for, or empty.
+/// \param config The protocol, and how to speak it.
+/// \return The error and the connection.
+IoTask<Connection> connect(bound_io_backend backend, std::vector<TcpEndpoint> endpoints,
+                           std::string host, Config config);
+#endif
+
 #if ANYHTTP_ASIO
 /// \cond internal
 void async_connect_any(Executor executor, std::string host, std::string port, Config config,

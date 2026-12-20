@@ -61,12 +61,12 @@ struct ClientConfig
 // endpoint of the local address's family, it is errc::address_family_not_supported, and with
 // a local address that is not an address at all, errc::invalid_argument.
 //
-Task<std::shared_ptr<QuicSession>> async_connect(Executor executor,
+Task<std::shared_ptr<QuicSession>> async_connect(IoBackend backend,
                                                  std::vector<TcpEndpoint> endpoints,
                                                  ClientConfig config, ApplicationFactory factory);
 
 /// The same with what `host`:`port` resolves to.
-Task<std::shared_ptr<QuicSession>> async_connect(Executor executor, std::string host,
+Task<std::shared_ptr<QuicSession>> async_connect(IoBackend backend, std::string host,
                                                  std::string port, ClientConfig config,
                                                  ApplicationFactory factory);
 

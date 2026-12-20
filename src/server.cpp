@@ -79,10 +79,18 @@ void Response::async_submit_any(StatusHandler&& handler, unsigned int status_cod
 // =================================================================================================
 
 Server::Server(Executor executor, Config config)
-   : impl(std::make_unique<Server::Impl>(std::move(executor), std::move(config)))
+   : impl(std::make_unique<Server::Impl>(backend_of(std::move(executor)), std::move(config)))
 {
    impl->start();
 }
+
+#if ANYHTTP_COROSIO
+Server::Server(bound_io_backend backend, Config config)
+   : impl(std::make_unique<Server::Impl>(std::move(backend), std::move(config)))
+{
+   impl->start();
+}
+#endif
 
 Server::Server(Server&& other) noexcept = default;
 Server& Server::operator=(Server&& other) noexcept

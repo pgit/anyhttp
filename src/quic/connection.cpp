@@ -214,7 +214,7 @@ namespace
 // What connect() makes of either the endpoints it is given or the ones it looks up.
 //
 template <typename Target>
-IoTask<Connection> connect_to(Executor executor, Target target, std::string host, Config config)
+IoTask<Connection> connect_to(IoBackend backend, Target target, std::string host, Config config)
 {
    if (config.alpn.empty() || config.alpn.size() > 255)
       co_return std::tuple{make_error_code(errc::invalid_argument), Connection{}};
@@ -236,13 +236,13 @@ IoTask<Connection> connect_to(Executor executor, Target target, std::string host
 
       std::shared_ptr<QuicSession> session;
       if constexpr (std::is_same_v<Target, std::vector<TcpEndpoint>>)
-         session = co_await async_connect(std::move(executor), std::move(target),
+         session = co_await async_connect(std::move(backend), std::move(target),
                                           std::move(client_config), std::move(factory));
       else
       {
          auto host_to_resolve = client_config.host;
          session =
-            co_await async_connect(std::move(executor), std::move(host_to_resolve),
+            co_await async_connect(std::move(backend), std::move(host_to_resolve),
                                    std::move(target), std::move(client_config), std::move(factory));
       }
 
@@ -260,16 +260,32 @@ IoTask<Connection> connect_to(Executor executor, Target target, std::string host
 
 IoTask<Connection> connect(Executor executor, std::string host, std::string port, Config config)
 {
-   co_return co_await connect_to(std::move(executor), std::move(port), std::move(host),
+   co_return co_await connect_to(backend_of(std::move(executor)), std::move(port), std::move(host),
                                  std::move(config));
 }
 
 IoTask<Connection> connect(Executor executor, std::vector<TcpEndpoint> endpoints, std::string host,
                            Config config)
 {
-   co_return co_await connect_to(std::move(executor), std::move(endpoints), std::move(host),
+   co_return co_await connect_to(backend_of(std::move(executor)), std::move(endpoints),
+                                 std::move(host), std::move(config));
+}
+
+#if ANYHTTP_COROSIO
+IoTask<Connection> connect(bound_io_backend backend, std::string host, std::string port,
+                           Config config)
+{
+   co_return co_await connect_to(std::move(backend), std::move(port), std::move(host),
                                  std::move(config));
 }
+
+IoTask<Connection> connect(bound_io_backend backend, std::vector<TcpEndpoint> endpoints,
+                           std::string host, Config config)
+{
+   co_return co_await connect_to(std::move(backend), std::move(endpoints), std::move(host),
+                                 std::move(config));
+}
+#endif
 
 #if ANYHTTP_ASIO
 void async_connect_any(Executor executor, std::string host, std::string port, Config config,

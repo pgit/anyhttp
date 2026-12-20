@@ -222,7 +222,7 @@ Task<void> NGHttp2SessionImpl<Stream>::end_connection()
    //
    if (!send_failed_)
    {
-      if (auto ec = co_await async_teardown(stream_); ec)
+      if (auto ec = co_await async_teardown(stream_, backend_); ec)
          mlogd("teardown: {}", ec.message());
    }
 
@@ -234,8 +234,8 @@ Task<void> NGHttp2SessionImpl<Stream>::end_connection()
    //
    if (auto ec = io::shutdown(stream_, io::Shutdown::send); !ec)
    {
-      if (auto drained = co_await io::drain(stream_, this->weak_from_this(), this->get_executor(),
-                                            std::chrono::seconds(2)))
+      if (auto drained = co_await io::drain(stream_, this->weak_from_this(), backend_,
+                                            this->get_executor(), std::chrono::seconds(2)))
          mlogd("dropped {} bytes the peer sent after the session ended", drained);
    }
    else if (ec != errc::not_connected) // the peer may be gone already
@@ -251,7 +251,7 @@ ServerSession<Stream>::ServerSession(server::Server::Impl& parent, Executor exec
                                      Stream&& stream)
    : ServerReference(parent), super(anyhttp::log_prefix(Role::server, is_tls(stream) ? "h2" : "h2c",
                                                         io::remote_endpoint(stream)),
-                                    executor, std::move(stream))
+                                    parent.backend(), executor, std::move(stream))
 {
    max_header_size_ = parent.config().max_header_size;
    max_concurrent_streams_ = static_cast<uint32_t>(parent.config().max_concurrent_streams);
@@ -355,7 +355,7 @@ ClientSession<Stream>::ClientSession(client::Client::Impl& parent, Executor exec
                                      Stream&& stream)
    : ClientReference(parent), super(anyhttp::log_prefix(Role::client, is_tls(stream) ? "h2" : "h2c",
                                                         io::remote_endpoint(stream)),
-                                    executor, std::move(stream))
+                                    parent.backend(), executor, std::move(stream))
 {
    max_header_size_ = parent.config().max_header_size;
 }
@@ -471,7 +471,7 @@ IoTask<> ClientSession<Stream>::shutdown()
       this->start_write();
    }
 
-   Timer timer(this->get_executor());
+   Timer timer(this->backend_, this->get_executor());
    timer.arm(std::chrono::seconds(2), [weak = this->weak_from_this()] {
       // may come late, see Timer
       if (auto self = std::static_pointer_cast<ClientSession>(weak.lock()))

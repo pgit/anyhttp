@@ -268,6 +268,12 @@ shared files.
   generic file of that name (`anyhttp/runtime.hpp`, which selects one of the two, `anyhttp/net.hpp`,
   `src/net.cpp`). The test fixtures follow the old pattern, `test/test_fixtures_*.hpp`. Keep the
   order when adding to either.
+- On COROSIO, the sockets, timers, resolver and strands come from the client's or server's
+  `IoBackend`, a `bound_io_backend` (`anyhttp/io_backend.hpp`, after nativepg's), never from corosio
+  directly: pass the backend along, as `Timer(backend, executor)`, `io::make_socket(backend)`,
+  `io::drain(stream, owner, backend, ...)`, `async_teardown(stream, backend)`. On ASIO,
+  `IoBackend` is the executor. Only `corosio/io_backend.*` names corosio's I/O; TLS is corosio's on
+  any transport. The overloads that take an executor instead are for the tests.
 - The runtime comes from the generated `anyhttp/config.hpp` (`cmake/config.hpp.in`), not from a
   compile definition: a file that tests `ANYHTTP_ASIO`/`ANYHTTP_COROSIO` must include it (or
   `anyhttp/runtime.hpp`) first, or the test is silently false.

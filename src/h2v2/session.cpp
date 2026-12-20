@@ -385,8 +385,9 @@ void NGHttp2Session::setup_settings(nghttp2_settings& settings)
 
 // =================================================================================================
 
-NGHttp2Session::NGHttp2Session(std::string_view prefix, Executor executor)
-   : executor_(std::move(executor)), log_prefix_(prefix), timer_(executor_)
+NGHttp2Session::NGHttp2Session(std::string_view prefix, IoBackend backend, Executor executor)
+   : backend_(std::move(backend)), executor_(std::move(executor)), log_prefix_(prefix),
+     timer_(backend_, executor_)
 {
    mlogd("session created");
 }

@@ -88,9 +88,16 @@ const Fields& Response::fields() const { return pimpl().fields(); }
 // =================================================================================================
 
 Client::Client(Executor executor, Config config)
-   : impl(std::make_unique<Client::Impl>(std::move(executor), std::move(config)))
+   : impl(std::make_unique<Client::Impl>(backend_of(std::move(executor)), std::move(config)))
 {
 }
+
+#if ANYHTTP_COROSIO
+Client::Client(bound_io_backend backend, Config config)
+   : impl(std::make_unique<Client::Impl>(std::move(backend), std::move(config)))
+{
+}
+#endif
 
 Client::Client(Client&&) noexcept = default;
 Client& Client::operator=(Client&& other) noexcept = default;

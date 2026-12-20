@@ -86,6 +86,27 @@ reference has the operations with completion tokens that a COROSIO build does no
 as they are in the table. ``corosio/runtime.hpp`` has the same names as ``asio/runtime.hpp``, in the
 same order.
 
+.. _io-runtimes-backend:
+
+The event loop on COROSIO
+-------------------------
+
+On COROSIO, nothing but a backend knows the event loop. The sockets, the resolver, the timers and the
+strands come from an ``io_backend``, type-erased as a ``bound_io_backend``, which a
+:cpp:class:`client::Client` and a :cpp:class:`server::Server` are made with, and their sessions use.
+The constructors that take an executor make corosio's, with ``make_corosio_backend()``. TLS is
+corosio's on any of them, as it runs on any stream.
+
+It is the ``io_backend`` of `nativepg <https://github.com/anarthal/nativepg/pull/157>`__, with the
+same parts under the same names, ``transport``, ``any_transport``, ``io_backend`` and
+``bound_io_backend``, and what HTTP needs on top of them: an acceptor, a UDP socket for QUIC, name
+resolution, strands. ``anyhttp/io_backend.hpp`` has all of it, and
+``anyhttp/corosio/io_backend.hpp`` the backend for corosio. A connection is an ``any_transport``
+whether it is encrypted or not, so each protocol has one session for both.
+
+That is what a backend for another event loop, Asio's among them, will plug into. ASIO, as a runtime
+of its own, has no backend: there, the executor makes the sockets.
+
 .. _io-runtimes-operations:
 
 The shape of an operation
