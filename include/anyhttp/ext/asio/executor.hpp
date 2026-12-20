@@ -8,6 +8,11 @@
 //
 #pragma once
 
+// The bridge is for the COROSIO build, whose runtime it adapts Asio to: on ASIO, this is empty.
+#include "anyhttp/config.hpp"
+
+#if ANYHTTP_COROSIO
+
 #include "anyhttp/runtime.hpp"
 
 #include <boost/asio/any_io_executor.hpp>
@@ -198,3 +203,5 @@ private:
 // constructor of asio_executor registers it, with asio_context_service::provide_backend().
 //
 #include "anyhttp/ext/asio/io_backend.hpp" // IWYU pragma: export
+
+#endif // ANYHTTP_COROSIO

@@ -9,6 +9,11 @@
 //
 #pragma once
 
+// The bridge is for the COROSIO build, whose runtime it adapts Asio to: on ASIO, this is empty.
+#include "anyhttp/config.hpp"
+
+#if ANYHTTP_COROSIO
+
 #include "anyhttp/ext/asio/executor.hpp"
 
 #include <boost/asio/any_io_executor.hpp>
@@ -232,3 +237,5 @@ inline detail::capy_spawn_launcher capy_spawn(boost::asio::any_io_executor execu
 }
 
 } // namespace anyhttp::inline corosio
+
+#endif // ANYHTTP_COROSIO

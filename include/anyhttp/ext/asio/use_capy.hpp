@@ -12,6 +12,11 @@
 //
 #pragma once
 
+// The bridge is for the COROSIO build, whose runtime it adapts Asio to: on ASIO, this is empty.
+#include "anyhttp/config.hpp"
+
+#if ANYHTTP_COROSIO
+
 #include "anyhttp/runtime.hpp"
 
 #include <boost/asio/async_result.hpp>
@@ -175,3 +180,5 @@ public:
          std::move(op));
    }
 };
+
+#endif // ANYHTTP_COROSIO
