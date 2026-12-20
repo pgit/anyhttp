@@ -25,9 +25,11 @@
 #include <boost/asio/deferred.hpp>
 #include <boost/asio/error.hpp>
 #include <boost/capy/ex/await_context.hpp>
+#include <boost/capy/ex/coro_chain.hpp>
 #include <boost/capy/results.hpp>
 #include <boost/system/error_code.hpp>
 
+#include <atomic>
 #include <cerrno>
 #include <coroutine>
 #include <optional>
@@ -72,21 +74,50 @@ inline error_code from_asio(const boost::system::error_code& ec)
 }
 
 //
-// A stop request, as a cancellation of Asio's. A cancellation signal is for one thread at a time,
-// and here that is the strand of the operation: whatever requests the stop has to be on it.
+// A stop request, as a cancellation of Asio's. It may come on any thread, at any time: before the
+// operation has a handler to cancel, it is kept, and emitted once the operation has started.
+// Emitting after the operation is complete does nothing, as Asio's operations look themselves up
+// under a lock to cancel them.
 //
-struct asio_cancellation
+class asio_cancellation
 {
-   struct emit
+public:
+   explicit asio_cancellation(const std::stop_token& token) : on_stop_(token, on_stop{*this}) {}
+
+   boost::asio::cancellation_slot slot() { return signal_.slot(); }
+
+   /// The operation has its handler: a stop that came before reaches it now.
+   void started()
    {
-      boost::asio::cancellation_signal& signal;
-      void operator()() const noexcept { signal.emit(boost::asio::cancellation_type::terminal); }
+      auto expected = starting;
+      if (!state_.compare_exchange_strong(expected, running, std::memory_order_acq_rel))
+         emit();
+   }
+
+private:
+   enum state : unsigned char
+   {
+      starting,
+      running,
+      stopping
    };
 
-   explicit asio_cancellation(const std::stop_token& token) : on_stop(token, emit{signal}) {}
+   struct on_stop
+   {
+      asio_cancellation& self;
+      void operator()() const noexcept
+      {
+         auto expected = starting;
+         if (!self.state_.compare_exchange_strong(expected, stopping, std::memory_order_acq_rel))
+            self.emit();
+      }
+   };
 
-   boost::asio::cancellation_signal signal;
-   std::stop_callback<emit> on_stop; // goes first, so that the signal is there while it runs
+   void emit() noexcept { signal_.emit(boost::asio::cancellation_type::terminal); }
+
+   std::atomic<state> state_{starting};
+   boost::asio::cancellation_signal signal_;
+   std::stop_callback<on_stop> on_stop_; // the last, so that it goes before what it uses
 };
 
 //
@@ -121,25 +152,33 @@ public:
       cancellation_.emplace(env->stop_token);
 
       //
-      // Posted to the executor of the coroutine, as the handler runs on that of the I/O object. A
-      // handler that Asio destroys without running it, as the context does when it goes, unwinds
-      // the coroutine.
+      // Posted to the executor of the coroutine, as the handler runs on that of the I/O object, by
+      // the handler or by what is left of this function, whichever comes last: until then, this
+      // is still in use. A handler that Asio destroys without running it, as the context does when
+      // it goes, unwinds the coroutine.
       //
       auto handler = [this, executor = env->executor,
                       chain = env->park(h)](boost::system::error_code ec, Ts... values) mutable {
          result_.emplace(from_asio(ec), std::move(values)...);
-         executor.post(std::move(chain));
+         chain_ = std::move(chain);
+         if (done_.exchange(true, std::memory_order_acq_rel))
+            executor.post(std::move(chain_));
       };
 
       try
       {
          std::move(op_)(
-            boost::asio::bind_cancellation_slot(cancellation_->signal.slot(), std::move(handler)));
+            boost::asio::bind_cancellation_slot(cancellation_->slot(), std::move(handler)));
       }
       catch (...)
       {
          // The handler is gone, and has the coroutine unwound: there is nobody to tell.
+         return std::noop_coroutine();
       }
+
+      cancellation_->started();
+      if (done_.exchange(true, std::memory_order_acq_rel))
+         env->executor.post(std::move(chain_));
       return std::noop_coroutine();
    }
 
@@ -155,6 +194,10 @@ private:
    // default constructor.
    std::optional<results<Ts...>> result_;
    std::optional<asio_cancellation> cancellation_;
+   // Whether the handler, or await_suspend() after starting the operation, has finished: the
+   // second one resumes the coroutine, with the chain the handler leaves here.
+   std::atomic<bool> done_{false};
+   boost::capy::coro_chain chain_;
 };
 
 struct use_capy_t
