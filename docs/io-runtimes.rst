@@ -101,8 +101,9 @@ It is the ``io_backend`` of `nativepg <https://github.com/anarthal/nativepg/pull
 same parts under the same names, ``transport``, ``any_transport``, ``io_backend`` and
 ``bound_io_backend``, and what HTTP needs on top of them: an acceptor, a UDP socket for QUIC, name
 resolution, strands. ``anyhttp/io_backend.hpp`` has all of it, and
-``anyhttp/corosio/io_backend.hpp`` the backend for corosio. A connection is an ``any_transport``
-whether it is encrypted or not, so each protocol has one session for both.
+``anyhttp/corosio/io_backend.hpp`` the backend for corosio. A connection is an ``any_transport``,
+and a ``TlsStream`` over one when it is encrypted. Sessions are made for both, as one around the
+other would add a type-erased call to every read and write (see ``docs/benchmark.md``).
 
 That is what a backend for another event loop, Asio's among them, will plug into. ASIO, as a runtime
 of its own, has no backend: there, the executor makes the sockets.

@@ -59,8 +59,8 @@ using UdpSocket = any_datagram_socket;
  * hand the socket back for a shutdown or for its peer's address. This keeps the socket next to
  * it, on the heap, so that it stays where the TLS stream points to when this is moved.
  *
- * It is a transport itself, a secure one, so that a session need not tell it from a TcpSocket: see
- * io::session_stream(). All of that but reading, writing and teardown() is the socket's.
+ * It is a transport itself, a secure one: all of that but reading, writing and teardown() is the
+ * socket's. Sessions run on it directly, see ANYHTTP_SERVER_STREAMS.
  */
 class TlsStream
 {
@@ -138,9 +138,10 @@ private:
 
 static_assert(secure_transport<TlsStream>);
 
-/// One for both, as TLS is behind the TcpSocket as well, see io::session_stream().
-#define ANYHTTP_SERVER_STREAMS(X) X(::anyhttp::TcpSocket)
-#define ANYHTTP_CLIENT_STREAMS(X) X(::anyhttp::TcpSocket)
+/// A session over TLS runs on the TlsStream itself, not on a TcpSocket around it: that would be
+/// one more type-erased call on every read and write, below the session and above openssl_stream.
+#define ANYHTTP_SERVER_STREAMS(X) X(::anyhttp::TcpSocket) X(::anyhttp::TlsStream)
+#define ANYHTTP_CLIENT_STREAMS(X) X(::anyhttp::TcpSocket) X(::anyhttp::TlsStream)
 
 // -------------------------------------------------------------------------------------------------
 
@@ -289,10 +290,12 @@ std::optional<TcpEndpoint> remote_endpoint(Stream& stream) noexcept
    return io::remote_endpoint(get_socket(stream).native_handle());
 }
 
-/// What a session runs on, with \p stream in it: there is one kind of session, whether over TLS or
-/// not. ASIO has one of each.
-inline TcpSocket session_stream(TlsStream&& stream) { return TcpSocket(std::move(stream)); }
-inline TcpSocket session_stream(TcpSocket&& stream) { return std::move(stream); }
+/// What a session runs on, with \p stream in it: the stream itself, as on ASIO.
+template <SocketStream Stream>
+Stream session_stream(Stream&& stream)
+{
+   return std::move(stream);
+}
 
 } // namespace io
 
