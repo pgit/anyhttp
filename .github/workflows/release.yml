@@ -33,6 +33,8 @@ jobs:
   build:
     name: ${{ matrix.api }} ${{ matrix.flavor }}
     runs-on: &runs_on ubuntu-26.04
+    # A leg takes about 10 minutes. A test that hangs would hold the runner for GitHub's 6 hours.
+    timeout-minutes: 30
     container: &container
       image: docker.io/psedoc/anyhttp:0.32
       # The Ubuntu 26.04 runner kernel's ASLR entropy is high enough that the binary can land in
