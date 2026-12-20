@@ -57,6 +57,17 @@ threads
 sleep 5
 threads
 
+# What a wait on the network waits for: the state and queues of every TCP socket, the process's
+# own with its file descriptors. The tests use loopback addresses only.
+echo "--- TCP sockets"
+if command -v ss >/dev/null; then
+   ss -tanpoi '( src 127.0.0.0/8 )' 2>&1 | sed 's/ *$//'
+else
+   cat /proc/net/tcp /proc/net/tcp6 2>&1
+fi
+echo "--- file descriptors of $pid"
+ls -l /proc/"$pid"/fd 2>&1 | grep -v '^total'
+
 if command -v gdb >/dev/null; then
    echo "--- gdb"
    timeout 120 gdb -p "$pid" -batch -nx -ex 'set pagination off' -ex 'thread apply all bt' 2>&1 |
