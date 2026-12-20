@@ -1088,7 +1088,7 @@ static std::optional<h2::Upgrade> h2c_upgrade(std::string_view log_prefix,
  * Requests and responses that outlive the session are detached as well, see ~H1Session().
  */
 template <typename Stream>
-Task<void> ServerSession<Stream>::do_session(Buffer&& buffer)
+Task<void> ServerSession<Stream>::do_session(Buffer buffer)
 {
    pending_ = std::move(buffer);
 
@@ -1299,7 +1299,7 @@ Task<void> ServerSession<Stream>::do_session(Buffer&& buffer)
 // -------------------------------------------------------------------------------------------------
 
 template <typename Stream>
-Task<void> ClientSession<Stream>::do_session(Buffer&& buffer)
+Task<void> ClientSession<Stream>::do_session(Buffer buffer)
 {
    pending_ = std::move(buffer);
 

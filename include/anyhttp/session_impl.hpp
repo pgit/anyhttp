@@ -36,7 +36,9 @@ public:
    {
       co_return std::tuple{make_error_code(errc::operation_not_supported)};
    }
-   virtual Task<void> do_session(Buffer&& data) = 0;
+   /// \p data by value: a client launches this, which may start it after the caller's temporary
+   /// is gone, as a strand of Asio's does.
+   virtual Task<void> do_session(Buffer data) = 0;
    virtual void destroy() noexcept = 0;
 
    /// What a client's session runs on its own, its do_session(), so that Session::join() can wait

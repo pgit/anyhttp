@@ -241,7 +241,7 @@ public:
    //
    void async_submit(SubmitHandler&& handler, std::string_view, boost::urls::url,
                      const Fields&) override;
-   Task<void> do_session(Buffer&& data) override;
+   Task<void> do_session(Buffer data) override;
    void destroy() noexcept override;
 
    //
@@ -447,7 +447,7 @@ void QuicServerSession::async_submit(SubmitHandler&& handler, std::string_view, 
    std::move(handler)(make_error_code(errc::operation_not_supported), client::Request{nullptr});
 }
 
-Task<void> QuicServerSession::do_session(Buffer&&)
+Task<void> QuicServerSession::do_session(Buffer)
 {
    // Set by signal_done(), or cancelled: either way, this coroutine's job is done.
    auto [ec] = co_await done_.wait();

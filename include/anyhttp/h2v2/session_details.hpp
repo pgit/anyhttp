@@ -261,7 +261,7 @@ ServerSession<Stream>::ServerSession(server::Server::Impl& parent, Executor exec
 // -------------------------------------------------------------------------------------------------
 
 template <typename Stream>
-Task<void> ServerSession<Stream>::do_session(Buffer&& buffer)
+Task<void> ServerSession<Stream>::do_session(Buffer buffer)
 {
    buffer_ = std::move(buffer);
    auto callbacks = super::setup_callbacks();
@@ -322,7 +322,7 @@ ClientSession<Stream>::ClientSession(client::Client::Impl& parent, Executor exec
 // -------------------------------------------------------------------------------------------------
 
 template <typename Stream>
-Task<void> ClientSession<Stream>::do_session(Buffer&& buffer)
+Task<void> ClientSession<Stream>::do_session(Buffer buffer)
 {
    // also when this ends in an exception, which shutdown() must not wait for in vain
    const boost::scope::scope_exit done([this] { this->session_done_.set(); });

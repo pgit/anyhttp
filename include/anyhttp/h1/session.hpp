@@ -187,7 +187,7 @@ public:
    void destroy() noexcept override;
    void async_submit(SubmitHandler&& handler, std::string_view method, boost::urls::url url,
                      const Fields& headers) override;
-   Task<void> do_session(Buffer&& data) override;
+   Task<void> do_session(Buffer data) override;
 
    /// The requests, one after the other.
    boost::http::request_parser parser_;
@@ -271,7 +271,7 @@ public:
                      const Fields& headers) override;
    IoTask<client::Request> submit(std::string method, boost::urls::url url,
                                   Fields headers) override;
-   Task<void> do_session(Buffer&& data) override;
+   Task<void> do_session(Buffer data) override;
    IoTask<> shutdown() override;
 
    // ----------------------------------------------------------------------------------------------
