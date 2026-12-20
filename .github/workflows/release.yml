@@ -117,8 +117,9 @@ jobs:
           ldd build/test/test_all | tee ldd.txt
           ! grep -qE 'lib(ssl|crypto)\.so\.3' ldd.txt
 
+      # The watchdog shows what a test that hangs is doing, and fails the step after 10 minutes.
       - name: Run tests
-        run: env ${{ matrix.opts }} build/test/test_all
+        run: env ${{ matrix.opts }} scripts/watchdog.sh 600 build/test/test_all
 
       # Every test of a client once more, over TLS. External tools bring their own clients, so they
       # would only repeat themselves. On COROSIO, an HTTP/1.1 response can not be read over TLS once
@@ -126,7 +127,7 @@ jobs:
       # docs/corosio-port-plan.md.
       - name: Run tests over TLS
         run: >
-          env ${{ matrix.opts }} ANYHTTP_TEST_SCHEME=https build/test/test_all
+          env ${{ matrix.opts }} ANYHTTP_TEST_SCHEME=https scripts/watchdog.sh 600 build/test/test_all
           --gtest_filter=-External*${{ matrix.api == 'COROSIO' && ':ClientAsync/ClientAsync.WHEN_post_to_unknown_path_THEN_error_404/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Cancellation/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationContentLength/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationRange/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Backpressure/HTTP11' || '' }}
 
   #

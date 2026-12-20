@@ -60,4 +60,7 @@ static void setup_logging()
 #else
    spdlog::set_level(spdlog::level::debug);
 #endif
+   // To see more of one test in CI, or less of all of them locally: trace, debug, info, ...
+   if (const char* level = std::getenv("ANYHTTP_TEST_LOG_LEVEL"))
+      spdlog::set_level(spdlog::level::from_str(level));
 }
