@@ -333,12 +333,12 @@ Task<error_code> async_teardown(Stream& stream, IoBackend backend)
    }
 }
 
-/// The same on corosio's event loop, which the caller has to run on.
+/// The same on the event loop the caller runs on.
 template <SocketStream Stream>
 Task<error_code> async_teardown(Stream& stream)
 {
    const Executor executor = co_await capy::this_coro::executor;
-   co_return co_await async_teardown(stream, make_corosio_backend(executor));
+   co_return co_await async_teardown(stream, backend_of(executor));
 }
 
 static_assert(SocketStream<TcpSocket>);
@@ -365,14 +365,14 @@ namespace io
 inline TcpSocket make_socket(const IoBackend& backend) { return backend.make_transport(); }
 inline TcpAcceptor make_acceptor(const IoBackend& backend) { return backend.make_acceptor(); }
 
-/// On corosio's event loop, which \p executor has to be one of.
+/// On the event loop \p executor belongs to.
 inline TcpSocket make_socket(const Executor& executor)
 {
-   return io::make_socket(make_corosio_backend(executor));
+   return io::make_socket(backend_of(executor));
 }
 inline TcpAcceptor make_acceptor(const Executor& executor)
 {
-   return io::make_acceptor(make_corosio_backend(executor));
+   return io::make_acceptor(backend_of(executor));
 }
 
 inline void listen(TcpAcceptor& acceptor, const TcpEndpoint& endpoint, bool reuse_port = false,
@@ -444,10 +444,10 @@ inline UdpSocket make_udp_socket(const IoBackend& backend)
 {
    return backend.make_datagram_socket();
 }
-/// On corosio's event loop, which \p executor has to be one of.
+/// On the event loop \p executor belongs to.
 inline UdpSocket make_udp_socket(const Executor& executor)
 {
-   return io::make_udp_socket(make_corosio_backend(executor));
+   return io::make_udp_socket(backend_of(executor));
 }
 
 inline error_code open(UdpSocket& socket, const UdpEndpoint& endpoint)

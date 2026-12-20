@@ -74,6 +74,17 @@ jobs:
             flavor: AWS-LC
             tls: AWS-LC
             cmake: -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          # COROSIO's library with the tests on Asio's event loop, through the backend for Asio
+          # (include/anyhttp/ext/asio/io_backend.hpp): once as it is, once on all cores with a strand
+          # of Asio's per connection.
+          - api: COROSIO
+            flavor: Asio loop, ASAN
+            cmake: -DCMAKE_BUILD_TYPE=Debug -DANYHTTP_TEST_ASIO_LOOP=ON -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
+            opts: ASAN_OPTIONS=detect_leaks=1
+          - api: COROSIO
+            flavor: Asio loop, TSAN, multithreaded
+            cmake: -DCMAKE_BUILD_TYPE=Debug -DANYHTTP_TEST_ASIO_LOOP=ON -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -DMULTITHREADED" -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+            opts: TSAN_OPTIONS=report_signal_unsafe=0
 
     steps:
       - &checkout

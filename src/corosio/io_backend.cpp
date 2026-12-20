@@ -8,10 +8,12 @@
 #include "anyhttp/logging.hpp"
 
 #include <boost/corosio/delay.hpp>
+#include <boost/corosio/io_context.hpp>
 #include <boost/corosio/resolver.hpp>
 #include <boost/corosio/socket_option.hpp>
 #include <boost/corosio/wait_type.hpp>
 
+#include <stdexcept>
 #include <system_error>
 #include <tuple>
 
@@ -125,6 +127,16 @@ IoTask<> corosio_io_backend::delay(const Executor&, std::chrono::steady_clock::t
 bound_io_backend make_corosio_backend(Executor executor)
 {
    return bound_io_backend(corosio_io_backend{}, std::move(executor));
+}
+
+bound_io_backend backend_of(Executor executor)
+{
+   auto& context = executor.context();
+   if (const auto* provider = context.find_service<io_backend_provider>())
+      return provider->bind(std::move(executor));
+   if (context.target<boost::corosio::io_context>())
+      return make_corosio_backend(std::move(executor));
+   throw std::invalid_argument("anyhttp: no io_backend for the context of this executor");
 }
 
 // =================================================================================================

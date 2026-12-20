@@ -94,8 +94,9 @@ The event loop on COROSIO
 On COROSIO, nothing but a backend knows the event loop. The sockets, the resolver, the timers and the
 strands come from an ``io_backend``, type-erased as a ``bound_io_backend``, which a
 :cpp:class:`client::Client` and a :cpp:class:`server::Server` are made with, and their sessions use.
-The constructors that take an executor make corosio's, with ``make_corosio_backend()``. TLS is
-corosio's on any of them, as it runs on any stream.
+The constructors that take an executor use ``backend_of()``, the backend of the executor's context:
+corosio's for a ``corosio::io_context``, and Asio's for one of Asio's, see below. TLS is corosio's on
+any of them, as it runs on any stream.
 
 It is the ``io_backend`` of `nativepg <https://github.com/anarthal/nativepg/pull/157>`__, with the
 same parts under the same names, ``transport``, ``any_transport``, ``io_backend`` and
@@ -105,8 +106,30 @@ resolution, strands. ``anyhttp/io_backend.hpp`` has all of it, and
 and a ``TlsStream`` over one when it is encrypted. Sessions are made for both, as one around the
 other would add a type-erased call to every read and write (see ``docs/benchmark.md``).
 
-That is what a backend for another event loop, Asio's among them, will plug into. ASIO, as a runtime
-of its own, has no backend: there, the executor makes the sockets.
+Asio's event loop
+~~~~~~~~~~~~~~~~~
+
+``anyhttp/ext/asio/`` is the bridge to Asio, as nativepg has it: header-only, on top of the COROSIO
+build.
+
+``executor.hpp``
+   ``asio_executor``, an executor of Asio's as one of capy's, which the client, the server and
+   their coroutines run on. Making one registers the backend for Asio on its context, a service
+   that ``backend_of()`` finds: ``Client(asio_executor(io_context.get_executor()), config)`` runs
+   on Asio with no event loop of corosio's.
+``io_backend.hpp``
+   ``asio_io_backend``, with Asio's sockets, resolver, timers and strands, and
+   ``make_asio_backend()`` to make one explicitly.
+``use_capy.hpp``
+   A completion token that makes an awaitable of capy's of an operation of Asio's. A stop request
+   cancels the operation, and the errors come out as corosio's would have.
+``capy_spawn.hpp``
+   ``capy_spawn(executor)(task, token)`` runs a task of anyhttp's as an operation of Asio's, with
+   any completion token: ``co_await capy_spawn(executor)(session.get(url), asio::use_awaitable)``.
+
+``-DANYHTTP_TEST_ASIO_LOOP=ON`` (the preset ``build-corosio-on-asio``) runs every test on an
+io_context of Asio's, and CI does that with ASAN, and with TSAN on all cores. ASIO, as a runtime of
+its own, has no backend: there, the executor makes the sockets.
 
 .. _io-runtimes-operations:
 

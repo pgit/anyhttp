@@ -1,13 +1,13 @@
 //
 // The io_backend, see anyhttp/io_backend.hpp: what a client and a server make their sockets, timers
-// and strands with on COROSIO. A backend that counts what it is asked for, and has corosio's do it,
-// shows that nothing goes around it.
+// and strands with on COROSIO. A backend that counts what it is asked for, and has that of the
+// event loop do it (corosio's, or Asio's with ANYHTTP_TEST_ASIO_LOOP), shows that nothing goes
+// around it.
 //
 #include "test_fixtures.hpp"
 
 #if ANYHTTP_COROSIO
 
-#include "anyhttp/corosio/io_backend.hpp"
 #include "anyhttp/io_backend.hpp"
 #include "anyhttp/request_handlers.hpp"
 
@@ -32,48 +32,46 @@ struct Counts
                     delays = 0;
 };
 
-/// corosio's backend, counting what it does.
+/// The backend of the event loop the tests run on, counting what it does.
 struct counting_backend
 {
    struct context_arg
    {
-      Executor executor;
+      bound_io_backend base;
       std::shared_ptr<Counts> counts;
    };
 
-   using base = corosio_io_backend;
-
-   static Executor get_executor(const context_arg& arg) { return arg.executor; }
+   static Executor get_executor(const context_arg& arg) { return arg.base.get_executor(); }
    static Executor make_strand(const context_arg& arg)
    {
       ++arg.counts->strands;
-      return base::make_strand(arg.executor);
+      return arg.base.make_strand();
    }
    static any_transport make_transport(const context_arg& arg)
    {
       ++arg.counts->transports;
-      return base::make_transport(arg.executor);
+      return arg.base.make_transport();
    }
    static any_acceptor make_acceptor(const context_arg& arg)
    {
       ++arg.counts->acceptors;
-      return base::make_acceptor(arg.executor);
+      return arg.base.make_acceptor();
    }
    static any_datagram_socket make_datagram_socket(const context_arg& arg)
    {
       ++arg.counts->datagram_sockets;
-      return base::make_datagram_socket(arg.executor);
+      return arg.base.make_datagram_socket();
    }
    static IoTask<std::vector<TcpEndpoint>> resolve(const context_arg& arg, std::string host,
                                                    std::string port)
    {
       ++arg.counts->resolves;
-      return base::resolve(arg.executor, std::move(host), std::move(port));
+      return arg.base.resolve(std::move(host), std::move(port));
    }
    static IoTask<> delay(const context_arg& arg, std::chrono::steady_clock::time_point deadline)
    {
       ++arg.counts->delays;
-      return base::delay(arg.executor, deadline);
+      return arg.base.delay(deadline);
    }
 };
 
@@ -98,7 +96,8 @@ protected:
 
    bound_io_backend make_backend(std::shared_ptr<Counts> counts)
    {
-      return bound_io_backend(counting_backend{}, {context.get_executor(), std::move(counts)});
+      return bound_io_backend(counting_backend{},
+                              {backend_of(context.get_executor()), std::move(counts)});
    }
 
    IoContext context;

@@ -273,7 +273,9 @@ shared files.
   directly: pass the backend along, as `Timer(backend, executor)`, `io::make_socket(backend)`,
   `io::drain(stream, owner, backend, ...)`, `async_teardown(stream, backend)`. On ASIO,
   `IoBackend` is the executor. Only `corosio/io_backend.*` names corosio's I/O; TLS is corosio's on
-  any transport. The overloads that take an executor instead are for the tests.
+  any transport. The overloads that take an executor instead use `backend_of(executor)`: corosio's
+  for a `corosio::io_context`, or the backend that the context has registered, as an Asio context
+  does for `anyhttp/ext/asio/` (`-DANYHTTP_TEST_ASIO_LOOP=ON` runs the tests that way).
 - The runtime comes from the generated `anyhttp/config.hpp` (`cmake/config.hpp.in`), not from a
   compile definition: a file that tests `ANYHTTP_ASIO`/`ANYHTTP_COROSIO` must include it (or
   `anyhttp/runtime.hpp`) first, or the test is silently false.

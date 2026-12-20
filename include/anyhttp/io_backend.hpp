@@ -477,6 +477,32 @@ private:
 /// The backend for corosio: \p executor is one of a \c corosio::io_context, or a strand on it.
 bound_io_backend make_corosio_backend(Executor executor);
 
+/**
+ * The backend of the contexts that are not corosio's, as a service of theirs: the bridge to Asio
+ * registers one on the capy::execution_context of an Asio context, see ext/asio/io_backend.hpp.
+ * It is looked up under this type, which a provider names as its \c key_type.
+ */
+class io_backend_provider : public capy::execution_context::service
+{
+public:
+   using key_type = io_backend_provider;
+
+   /// The backend, bound to \p executor, which is one of this context's, or a strand on it.
+   virtual bound_io_backend bind(Executor executor) const = 0;
+
+protected:
+   void shutdown() override {}
+};
+
+/**
+ * The backend of the context that \p executor belongs to: what its \c io_backend_provider binds,
+ * or corosio's for a \c corosio::io_context. This is what a client or a server that is given an
+ * executor uses, and whatever waits or makes a strand without being given a backend.
+ *
+ * \throws std::invalid_argument for any other context.
+ */
+bound_io_backend backend_of(Executor executor);
+
 // =================================================================================================
 
 } // namespace anyhttp::inline corosio
