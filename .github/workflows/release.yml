@@ -122,6 +122,8 @@ jobs:
         if: contains(matrix.flavor, 'Asio loop')
         continue-on-error: true
         run: >
+          grep -h 'define BOOST_LIB_VERSION\|define BOOST_ASIO_VERSION ' /opt/libc++/include/boost/version.hpp /opt/libc++/include/boost/asio/version.hpp;
+          grep -n -B3 -A8 'done_and_exhausted' /opt/libc++/include/boost/asio/detail/reactive_socket_recv_op.hpp | head -60;
           rc=0;
           env ${{ matrix.opts }} ANYHTTP_TEST_SCHEME=https ANYHTTP_TEST_LOG_LEVEL=trace
           scripts/watchdog.sh 120 build/test/test_all
