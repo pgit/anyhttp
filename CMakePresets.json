@@ -96,6 +96,7 @@
         {
             "name": "build-gcc",
             "displayName": "GCC, libstdc++",
+            "description": "GCC is pickier about coroutine expressions than clang, so keep a co_await out of any larger expression",
             "inherits": [
                 "gcc",
                 "base"
@@ -117,11 +118,15 @@
         {
             "name": "build-tsan",
             "displayName": "ThreadSanitizer",
+            "description": "MULTITHREADED makes the fixtures run the tests on all cores, a strand per connection. Runs clean; a report with an anyhttp frame at the racing access is ours",
             "inherits": [
                 "clang",
                 "tsan",
                 "base"
-            ]
+            ],
+            "cacheVariables": {
+                "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g -DMULTITHREADED"
+            }
         },
         {
             "name": "build-ubsan",
