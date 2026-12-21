@@ -136,10 +136,16 @@ inline boost::asio::any_io_executor context_executor(const boost::asio::any_io_e
 
 /**
  * A read or a write of asio_transport that, once one in its direction has failed, fails at once
- * with the same error, for a stream socket does not recover. Asio up to 1.38 (Boost 1.92) has the
- * socket that a read or a write fails on as though it had nothing left to give in that direction,
- * and the next operation wait for epoll to say otherwise, which it never does for a socket that is
- * closed: that operation never completes. A cancellation is no failure, and is not kept.
+ * with the same error, for a stream socket does not recover. A cancellation is no failure, and is
+ * not kept.
+ *
+ * This works around a bug of Asio before 1.40 (Boost 1.93): it has the socket that a read or a
+ * write fails on as though it had nothing left to give in that direction, and the next operation
+ * wait for epoll to say otherwise, which it never does for a socket that is closed: that operation
+ * never completes. Asio 1.40's history has "Fixed a hang, when using epoll, in subsequent
+ * operations on a stream socket after a send or receive fails or reaches end of file", see
+ * https://www.boost.org/doc/libs/latest/doc/html/boost_asio/history.html. Remove this once anyhttp
+ * needs Boost 1.93 or later.
  */
 template <typename Awaitable>
 class failed_once

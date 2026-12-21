@@ -131,9 +131,9 @@ TEST(AsioBridge, WHEN_stop_is_requested_on_another_thread_THEN_operation_is_canc
 
 //
 // Once a write has failed, as it does when the peer resets the connection, the next one fails as
-// well, and so does every read after the first that fails. Asio up to 1.38 (Boost 1.92) has them
+// well, and so does every read after the first that fails. Asio before 1.40 (Boost 1.93) has them
 // wait for an event that a closed socket never gives: TLS writes what is left after a failed write
-// when it reads next, and that waited forever.
+// when it reads next, and that waited forever. See detail::failed_once.
 //
 TEST(AsioBridge, WHEN_read_or_write_has_failed_THEN_next_one_fails_too)
 {
