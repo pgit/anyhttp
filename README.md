@@ -4,11 +4,11 @@
 [![Documentation](https://img.shields.io/badge/documentation-read-blue)](https://pgit.github.io/anyhttp/)
 [![Coverage](https://img.shields.io/badge/coverage-report-blue)](https://pgit.github.io/anyhttp/coverage/)
 
-Low-level C++23 HTTP client and server library, on one of two I/O runtimes, chosen at configure time:
-
-* **ASIO**, on [Asio](https://www.boost.org/doc/libs/release/doc/html/boost_asio.html): every
-  operation is an asynchronous operation of Asio and takes any completion token.
-* **COROSIO**, on [Corosio](https://github.com/cppalliance/corosio): coroutines only.
+Low-level C++23 HTTP client and server library, written in the coroutines of
+[Capy](https://github.com/cppalliance/capy), on the I/O of
+[Corosio](https://github.com/cppalliance/corosio). It runs on Corosio's event loop, or on one of
+[Asio](https://www.boost.org/doc/libs/release/doc/html/boost_asio.html)'s through a bridge, which
+also runs its operations with any completion token of Asio's.
 
 > [!WARNING]
 > This repository is purely experimental. It is not meant for production use, and anything in it
@@ -78,8 +78,7 @@ Task<void> do_session(client::Client& client, boost::urls::url url)
 }
 ```
 
-Both I/O runtimes have every operation as such a coroutine, that yields a tuple and reports errors
-instead of throwing. On ASIO, each is also an asynchronous operation that takes any completion token.
+Every operation is such a coroutine, that yields a tuple and reports errors instead of throwing.
 The whole programs are [hello_server.cpp](docs/examples/hello_server.cpp) and
 [hello_client.cpp](docs/examples/hello_client.cpp).
 
@@ -99,7 +98,7 @@ FetchContent_MakeAvailable(anyhttp)
 target_link_libraries(my_program PRIVATE anyhttp::anyhttp)
 ```
 
-An installed package works as well, on ASIO, see
+An installed package works as well, with Capy and Corosio installed along with it, see
 [getting the library](docs/programmers-guide.rst#getting-the-library).
 
 ## Links

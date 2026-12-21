@@ -89,6 +89,9 @@ public:
     * Writes the first non-empty buffer of \p buffers as part of the body, and yields how much of
     * it the writer has taken: this is what makes a Writer a \c capy::WriteStream. The body stays
     * open, as with write().
+    *
+    * \param buffers What to write, which has to stay valid until the write is done.
+    * \return The error, and how many bytes the writer has taken.
     */
    template <capy::ConstBufferSequence Buffers>
    IoTask<size_t> write_some(Buffers buffers)

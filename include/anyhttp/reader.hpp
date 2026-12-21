@@ -78,8 +78,11 @@ public:
 
    /// \overload
    ///
-   /// For capy's buffer sequences, which is what makes a Reader a \c capy::ReadStream. This fills
+   /// For Capy's buffer sequences, which is what makes a Reader a \c capy::ReadStream. This fills
    /// only the first non-empty buffer.
+   /// \param buffers Where to put what has been read, which has to stay valid until the read is
+   ///                done.
+   /// \return The error, and how many bytes have been read.
    template <capy::MutableBufferSequence Buffers>
       requires(!std::convertible_to<const Buffers&, MutableBuffer>)
    IoTask<size_t> read_some(Buffers buffers)

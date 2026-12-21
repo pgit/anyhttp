@@ -87,14 +87,14 @@ using Task = capy::task<T>;
 /// What sessions, streams and their readers and writers run on.
 using Executor = capy::any_executor;
 
-/// corosio's IP address, which the API speaks, too.
+/// Corosio's IP address, which the API speaks, too.
 using IpAddress = boost::corosio::ip_address;
 
-/// corosio's endpoint. It has one for TCP and UDP alike, so an overload set on TcpEndpoint and
+/// Corosio's endpoint. It has one for TCP and UDP alike, so an overload set on TcpEndpoint and
 /// UdpEndpoint is a redefinition.
 using TcpEndpoint = boost::corosio::endpoint;
 
-/// corosio's endpoint, the same type as TcpEndpoint.
+/// Corosio's endpoint, the same type as TcpEndpoint.
 using UdpEndpoint = boost::corosio::endpoint;
 
 /// \p address, or the IPv4 address an IPv4-mapped IPv6 one maps. Defined in net.cpp.
@@ -111,7 +111,7 @@ using std::error_code;
 using capy::results;
 
 /**
- * An operation, as the coroutine that yields its #results: `IoTask<size_t>` is
+ * An operation, as the coroutine that yields its \c results: `IoTask<size_t>` is
  * `Task<results<size_t>>`, `IoTask<>` one that reports only its error.
  */
 template <typename... Ts>

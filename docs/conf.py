@@ -29,8 +29,10 @@ exclude_patterns = ["*.md", "_build"]
 
 #
 # A reference that goes nowhere is an error, but only for what is there to go to: the names of the
-# standard library, Boost and the runtimes are not documented here, and a namespace is only ever
-# part of the name of what is in it.
+# standard library, Boost, Capy and Corosio are not documented here, and a namespace is only ever
+# part of the name of what is in it. Neither are the event loop's backend, which io-runtimes.rst
+# describes instead, and the library's details, which the return types of when_both() and
+# when_either() are spelled with.
 #
 nitpicky = True
 nitpick_ignore_regex = [
@@ -39,4 +41,6 @@ nitpick_ignore_regex = [
     (r"cpp:.*", r"(errc(::.*)?|make_error_code)"),
     (r"cpp:identifier", r"anyhttp(::(client|server|quic|errors))?"),
     (r"cpp:identifier", r"(client|server|quic|errors)"),
+    (r"cpp:identifier", r"bound_io_backend"),
+    (r"cpp:identifier", r"detail(::.*)?"),
 ]

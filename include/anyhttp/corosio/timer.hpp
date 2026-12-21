@@ -49,6 +49,7 @@ inline Task<error_code> delay(std::chrono::steady_clock::duration duration)
 
 // -------------------------------------------------------------------------------------------------
 
+/// \cond internal
 /**
  * A timer that calls back when it expires, which is what an engine with timeouts of its own
  * (ngtcp2) needs: it tells when, and wants to be called then. Arming the timer again replaces
@@ -107,6 +108,7 @@ private:
    Executor executor_;
    std::optional<std::stop_source> stop_;
 };
+/// \endcond
 
 // =================================================================================================
 

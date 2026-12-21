@@ -33,9 +33,8 @@ apt-get install doxygen python3-pip python3-venv
 ```
 
 The target is not part of a regular build, and not there at all where CMake finds no `doxygen` or no
-`python3`, or was told `ANYHTTP_BUILD_DOCS=OFF`. It can be made from a tree of either I/O runtime
-and gives the same result: Doxygen reads `asio/runtime.hpp` for the runtime layer, whichever runtime
-the tree is on.
+`python3`, or was told `ANYHTTP_BUILD_DOCS=OFF`. Doxygen reads `corosio/runtime.hpp` and
+`corosio/timer.hpp` for the runtime layer, and needs nothing that the tree was configured with.
 
 ## Writing it
 
@@ -46,17 +45,16 @@ Warnings are errors in both tools, so a public symbol without a comment, a param
   What a public header has for the library's own use goes between `\cond internal` and `\endcond`.
 * In a comment, Doxygen takes `http::...` and `https://` for a link, and `\c` of either, or of a word
   that starts with `[`, comes out empty, which neither tool warns about. So write `errors::...`, as
-  that is the spelling that holds on both I/O runtimes anyway, and `<tt>[...]</tt>`.
-* The runtime layer has one section for both I/O runtimes. Its functions come from `asio/runtime.hpp`
-  as everything else does, and so do the codes of `errors::`, each with `\hideinitializer` and a
-  `\runtimes{asio, corosio}` that says what it is on each (an alias in `Doxyfile.in`). Its types,
-  `Task`, `IoTask`, `results`, `error_code` and the others, are declared in `reference.rst` instead,
-  as Breathe would show what they stand for on ASIO only; keep those in step with the headers.
+  that is the spelling the API has anyway, and `<tt>[...]</tt>`.
+* The runtime layer comes from `corosio/runtime.hpp` as everything else does, the codes of
+  `errors::` each with `\hideinitializer`. `results` and `error_code` are using-declarations, which
+  Breathe can't show, so `reference.rst` declares them itself; keep those in step with the header.
 * Code in the guide comes from `snippets.cpp`, between a `// [name]` and a `// [name-end]` comment,
   and is shown with `literalinclude`. Only pseudo code is written in place.
 * In a page, names link to the reference with `` :cpp:func:`Session::submit` `` and the like, and
   files of the repository with `` :src:`src/server.cpp` ``.
-* In prose, the libraries are Asio, Corosio and Capy. `ASIO` and `COROSIO` are the I/O runtimes, the
-  values of `ANYHTTP_API`: "an ASIO build". Capy is named only where Capy itself is meant.
+* In prose, the libraries are Asio, Corosio and Capy. `ASIO` and `COROSIO` were the I/O runtimes,
+  the values of `ANYHTTP_API` before there was only one, and stay in what is history. Capy is named
+  only where Capy itself is meant.
 
 [`Doxyfile.in`](Doxyfile.in) configures Doxygen and [`conf.py`](conf.py) configures Sphinx.

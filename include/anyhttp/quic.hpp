@@ -192,11 +192,11 @@ private:
 
 // -------------------------------------------------------------------------------------------------
 
-/// The completion signature of \c Connection::async_accept_stream: the error and the stream.
+/// The completion signature of \c Connection::accept_stream: the error and the stream.
 using AcceptStream = void(error_code, Stream);
 using AcceptStreamHandler = Completion<AcceptStream>;
 
-/// The completion signature of \c Connection::async_open_stream: the error and the stream.
+/// The completion signature of \c Connection::open_stream: the error and the stream.
 using OpenStream = void(error_code, Stream);
 using OpenStreamHandler = Completion<OpenStream>;
 
@@ -241,8 +241,8 @@ public:
    /// connection.
    UdpEndpoint remote_endpoint() const;
 
-   /// \c async_open_stream() as a coroutine: <tt>auto [ec, stream] = co_await
-   /// connection.open_stream();</tt>
+   /// Opens a bidirectional stream, waiting while the peer allows no other one:
+   /// <tt>auto [ec, stream] = co_await connection.open_stream();</tt>
    /// \return The error and the stream.
    IoTask<Stream> open_stream();
 
@@ -256,7 +256,7 @@ public:
     */
    results<Stream> try_open_stream();
 
-   /// \c async_accept_stream() as a coroutine: <tt>auto [ec, stream] = co_await
+   /// Waits for the peer to open a stream: <tt>auto [ec, stream] = co_await
    /// connection.accept_stream();</tt>
    /// \return The error and the stream.
    IoTask<Stream> accept_stream();
@@ -297,7 +297,7 @@ using ConnectionHandler = std::function<Task<void>(Connection connection)>;
 
 // -------------------------------------------------------------------------------------------------
 
-/// The completion signature of \c async_connect: the error and the connection.
+/// The completion signature of \c connect(): the error and the connection.
 using Connect = void(error_code, Connection);
 using ConnectHandler = Completion<Connect>;
 

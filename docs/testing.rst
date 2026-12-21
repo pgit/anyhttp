@@ -55,8 +55,8 @@ A derived fixture adjusts the configuration by overriding ``configure_server()``
       void configure_client(client::Config& config) override { config.max_header_size = 4_k; }
    };
 
-The fixtures themselves differ by I/O runtime, in :src:`test/test_fixtures_asio.hpp` and
-:src:`test/test_fixtures_corosio.hpp`.
+The fixtures themselves are in :src:`test/test_fixtures_corosio.hpp`. With
+``-DANYHTTP_TEST_ASIO_LOOP=ON`` they run on an io_context of Asio's, see :doc:`io-runtimes`.
 
 Asynchronous tests: ``requestHandler`` and ``clientSession``
 ------------------------------------------------------------
@@ -95,14 +95,14 @@ How it runs
 2. The test body assigns ``requestHandler`` and ``clientSession``.
 3. ``TearDown()`` runs the context. The test coroutine connects, calls ``clientSession``, and the
    server calls ``requestHandler`` for each request under ``/custom``.
-4. When ``clientSession`` finishes, the completion token calls ``on_complete(ec)``, destroys the
+4. When ``clientSession`` finishes, the fixture calls ``on_complete(ec)``, destroys the
    server and releases the work guard, so ``run()`` returns once everything has shut down.
 
 ``on_complete`` is a gmock method, and ``TearDown()`` expects it to be called exactly once with
-success. A ``clientSession`` that throws, for example because an operation with a completion token
-failed, therefore fails the test, as does one that never finishes (it hangs, in practice). To test for
-an error, use the coroutine spelling and check it with ``EXPECT_*`` inside the coroutine. By default
-the fixture is single-threaded, so gtest assertions work there as usual.
+success. A ``clientSession`` that throws therefore fails the test, as does one that never finishes
+(it hangs, in practice). To test for an error, use the coroutine spelling and check it with
+``EXPECT_*`` inside the coroutine. By default the fixture is single-threaded, so gtest assertions
+work there as usual.
 
 The helpers in :src:`include/anyhttp/request_handlers.hpp` (``generate``, ``send``, ``drain``,
 ``count_response``, ``sleep``, ...) keep both coroutines short, and composing them with

@@ -44,8 +44,8 @@ Have the client write its session secrets to a key log (the NSS format), and giv
   --keylog FILE`` too). The library does not look at the variable: a program asks for a key log with
   :cpp:member:`server::Config::tls_keylog_file` and :cpp:member:`client::Config::tls_keylog_file`
   (``quic::Config::tls_keylog_file`` for a plain QUIC client), for TLS over TCP and QUIC alike.
-  With the COROSIO I/O runtime only QUIC is logged: corosio's TLS stream does not let the key log
-  in, and says so with a warning.
+  Only QUIC is logged for now: Corosio's TLS stream does not let the key log in, and the library
+  says so with a warning.
 * Server and client can share a key log with each other and with curl: each line is appended in one
   write. The file is created with mode 0600, as whoever can read it can read the traffic.
 * The same key log decrypts HTTP/3: ``curl --http3-only ...``.

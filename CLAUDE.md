@@ -1,6 +1,7 @@
 # Working on anyhttp
 
-C++23 HTTP/1.1 + HTTP/2 + HTTP/3 server and client on top of Boost.Asio. [docs/](docs/README.md)
+C++23 HTTP/1.1 + HTTP/2 + HTTP/3 server and client on top of Capy and Corosio, on Corosio's event
+loop or on one of Asio's. [docs/](docs/README.md)
 has the API, the concurrency model and the reasoning behind it, in
 [programmers-guide.rst](docs/programmers-guide.rst), [end-of-body.rst](docs/end-of-body.rst) and
 [concurrent-requests.rst](docs/concurrent-requests.rst) -- read them before changing anything about
@@ -22,19 +23,19 @@ Boost.HTTP's own (`parser::read()`, `serializer::sink`) need a capy stream. Leav
 `Content-Length` to the library, even where it copies: a body is copied into the serializer's
 buffer, there is no zero-copy path yet.
 
-`build-corosio/` is the COROSIO I/O runtime (`-DANYHTTP_API=COROSIO -DTLS_LIBRARY=OpenSSL`, see
-[docs/corosio-port-plan.md](docs/corosio-port-plan.md)); capy and corosio are FetchContent'd at
-pinned SHAs. Both runtimes build the same library sources and test files; what belongs to one
-runtime only is guarded with `ANYHTTP_ASIO` or `ANYHTTP_COROSIO` (exactly one of them is 1). So are the
-`server` and `client` programs. `build-corosio-asan/` is its ASAN
-tree, `build-corosio-release/` its Release tree (benchmark COROSIO with it) and
-`build-corosio-gcc/` its GCC one -- capy and corosio do build against libstdc++, but GCC is
-pickier about coroutine expressions than clang, so keep a `co_await` out of any larger expression.
-COROSIO needs OpenSSL, so compare it against `build-openssl-release/` (ASIO, OpenSSL, Release),
-not `build-release/`: `scripts/bench.sh` runs the two side by side (`-P` for plaintext, `-t` for
-server threads).
+The I/O runtime is Corosio, on Capy ([docs/io-runtimes.rst](docs/io-runtimes.rst)); capy and
+corosio are FetchContent'd at pinned SHAs. There used to be a second one, ASIO, chosen with
+`-DANYHTTP_API`: [docs/corosio-port-plan.md](docs/corosio-port-plan.md) is the history of the
+port, and `ANYHTTP_ASIO` (0) and `ANYHTTP_COROSIO` (1) are still in `anyhttp/config.hpp` for code
+outside that tests them. Corosio's TLS needs OpenSSL, so every tree is on OpenSSL (3.5+).
+`build-gcc/` builds capy and corosio against libstdc++ too, but GCC is pickier about coroutine
+expressions than clang, so keep a `co_await` out of any larger expression. `scripts/bench.sh`
+runs the server of `build-release/` under h2load (`-P` for plaintext, `-t` for server threads).
 
-`build-corosio-tsan/` is COROSIO under TSAN with `-DMULTITHREADED` in `CMAKE_CXX_FLAGS`: the
+`build-on-asio/` (`-DANYHTTP_TEST_ASIO_LOOP=ON`) runs every test on an io_context of Asio's,
+through the bridge in `include/anyhttp/ext/asio/`; CI does that under ASAN and multithreaded TSAN.
+
+`build-tsan/` is TSAN with `-DMULTITHREADED` in `CMAKE_CXX_FLAGS`: the
 fixtures run the tests on all cores, a strand per connection. It runs clean: the reports inside
 corosio's epoll reactor, which freed a socket's descriptor state while another thread still
 handled an event for it, are gone since corosio recycles its socket implementations (see the port
@@ -49,14 +50,13 @@ there, and `curl_h2c_upgrade` is answered as HTTP/1.1 because version 2 dropped 
 RFC 7540). What `test/CMakeLists.txt` leaves out of that tree is the three tests that drive an
 nghttp2 session by hand -- `test_alt_svc`, `test_connection_end`, `test_h2c_upgrade` -- which are
 written against version 1's API and would not link.
-`build-h2v2-release/` is its Release tree, on OpenSSL so that `scripts/bench.sh -2` can put its
-HTTP/2 beside the other two servers' with the HTTP/2 library as the only difference;
-`build-corosio-h2v2-release/` is the same on COROSIO, and `build-corosio-h2v2-asan/` its ASAN tree:
-the two runtimes resume a handler at different points of a connection's end, and some bugs of
-`h2v2/` show on COROSIO only.
+`build-h2v2-release/` is its Release tree, so that `scripts/bench.sh -2` can put its HTTP/2 beside
+the other server's with the HTTP/2 library as the only difference, and `build-h2v2-asan/` its ASAN
+tree.
 
-`build-deploy/` is what gets installed: Release, on AWS-LC, without the tests and so without cfssl
-and the test PKI. `scripts/check_package.sh` installs it, moves the result and runs the programs
+`build-deploy/` is what gets installed: Release, without the tests and so without cfssl and the test
+PKI. The package installs capy and corosio with it, as corosio writes install rules only as the
+top-level project. `scripts/check_package.sh` installs it, moves the result and runs the programs
 from there, compiles [test/package/](test/package/) against the package and again with anyhttp as a
 FetchContent subproject, in `build-package/`. Run it after changing anything in a `CMakeLists.txt`,
 or what a public header includes: each tree here builds the library with the tree's own directory
@@ -101,7 +101,7 @@ catch interference through process-wide state (statics, the logger) -- do a seri
 
 `ANYHTTP_TEST_SCHEME=https` makes the URL of every test of a client say so, and the same tests run
 over TLS, the server telling it from cleartext on the same port. Do that as well after changing
-anything on the client's TCP path. COROSIO fails five tests of HTTP/1.1 that way, for a reason of
+anything on the client's TCP path. Five tests of HTTP/1.1 fail that way, for a reason of
 corosio's, see `.github/workflows/release.yml` and step 8 of the port plan.
 
 Parametrized tests are suffixed `/HTTP11`, `/HTTP2`, `/HTTP3` -- not h2/h3. `--gtest_filter` knows
@@ -134,10 +134,9 @@ instrumented too and needs no `ASAN_OPTIONS`. The `Recursion` test skips itself 
 expect 3 extra skips.
 
 TSAN is `build-tsan/`, the same flags with `-fsanitize=thread`, and runs clean without
-suppressions. AWS-LC is
-uninstrumented, but linked statically into the executable, so `called_from_lib:` cannot match it:
-should a report ever show *both* stacks inside the TLS library, suppress it with `race:` on the
-AWS-LC function instead. One with an anyhttp frame near the racing access is real. libc++ (the
+suppressions. OpenSSL is uninstrumented: should a report ever show *both* stacks inside the TLS
+library, suppress it with `called_from_lib:`. One with an anyhttp frame near the racing access is
+real. libc++ (the
 system's `libc++.so.1`) is uninstrumented too and keeps `weak_ptr`'s `__release_weak()` out of
 line, so the last `weak_ptr` dropped on another thread than the object's destructor ran on shows as
 a race on `operator delete` in `__on_zero_shared_weak`, anyhttp frames and all;
@@ -153,24 +152,24 @@ buffer (see `WriteMode`), and `build-h2v2-asan/` is the version 2 ASAN tree for 
 
 ## Source layout
 
-Each protocol lives in a directory of its own, `h1/` (Boost.HTTP), `h2/` (nghttp2), `quic/`
-(ngtcp2) and `h3/` (nghttp3, on top of `quic/`), in both `include/anyhttp/` and `src/`. **Only
-files in `h2/` may include `<nghttp2/*>`, only files in `h2v2/` `<nghttp2v2/*>`, only files in
-`quic/` and `h3/` `<ngtcp2/*>`, only files in `h3/` `<nghttp3/*>`.** What belongs to one async
-runtime only is in `asio/` or `corosio/`, again in both; the library compiles the `src/` directory
-of its runtime and not the other. `src/apps/` has the `server` and `client` programs, `src/issues/` standalone
-reproducers of upstream bugs. Everything else at the top level is generic.
+Each protocol lives in a directory of its own, `h1/` (Boost.HTTP), `h2/` (nghttp2), `quic/` (ngtcp2)
+and `h3/` (nghttp3, on top of `quic/`), in both `include/anyhttp/` and `src/`. **Only files in `h2/`
+may include `<nghttp2/*>`, only files in `h2v2/` `<nghttp2v2/*>`, only files in `quic/` and `h3/`
+`<ngtcp2/*>`, only files in `h3/` `<nghttp3/*>`.** What belongs to the I/O runtime is in `corosio/`,
+again in both, and the bridge to Asio's event loop in `include/anyhttp/ext/asio/`, header-only.
+`src/apps/` has the `server` and `client` programs, `src/issues/` standalone reproducers of upstream
+bugs. Everything else at the top level is generic.
 
 Each of these directories is a namespace of the same name: `anyhttp::h1`, `h2`, `h2v2`, `quic`, `h3`,
 and what a backend header offers generic code is in it too (`h1::make_server_session()`,
 `quic::make_quic_server()`, `h3::async_connect_http3()`). The one exception is `h2v2/`, which
 defines the factories of `h2/backend.hpp` in `anyhttp::h2`, where they are declared, so that nothing
-above that header can tell the two backends apart. The runtimes are *inline* namespaces,
-`anyhttp::asio` and `anyhttp::corosio`: code names their vocabulary as anyhttp's (`Task`,
-`io::read_some()`), but the symbols carry the runtime, so objects of the two cannot link together.
-That takes the names `asio` and `corosio` inside anyhttp, so spell Boost's in full,
-`boost::asio::` and `boost::corosio::`. An alias of either name is ambiguous anywhere
-`using namespace anyhttp` reaches, and the tests and examples have it.
+above that header can tell the two backends apart. The runtime is an *inline* namespace,
+`anyhttp::corosio`: code names its vocabulary as anyhttp's (`Task`, `io::read_some()`), but the
+symbols carry the runtime, so objects of an old ASIO build cannot link with it.
+That takes the name `corosio` inside anyhttp, so spell Boost's in full, `boost::corosio::`. An
+alias of that name is ambiguous anywhere `using namespace anyhttp` reaches, and the tests and
+examples have it. An alias `asio` is fine now, and `boost::asio::` still the usual spelling.
 
 What gets installed is the public headers, the ones reachable from `client.hpp`, `server.hpp`,
 `quic.hpp`, `session.hpp` and the like; `cmake/install.cmake` leaves out the protocol directories,
@@ -190,7 +189,7 @@ header.
 addition: exactly one of the two is compiled, picked by `H2_LIBRARY`, and both define the factories
 `anyhttp/h2/backend.hpp` declares, so nothing above that header can tell them apart. Each file in
 `h2v2/` has a counterpart of the same name in `h2/` with the same definitions in the same order,
-the way `asio/` and `corosio/` do, so the pair can be read side by side.
+so the pair can be read side by side.
 
 What `h2v2/` has and `h2/` has no counterpart for is `WriteMode` (`h2v2/stream.hpp`), because
 version 2 takes an outgoing body *by reference* where version 1 copied it: nghttp2 keeps reading
@@ -222,26 +221,23 @@ may: the h2c upgrade and formatter tests drive nghttp2 by hand.)
 
 **Generic and protocol code include nothing from Boost.Asio but `<boost/asio/buffer.hpp>`**, and
 nothing from capy or corosio but what Boost.HTTP brings along: its parser and serializer are
-written in terms of capy's buffers, which `h1/io.hpp` converts at the boundary. **On COROSIO, the
-public headers include nothing of Asio at all**: the API takes the runtime's `ConstBuffer` and
-`MutableBuffer`, capy's there, which `Reader` and `Writer` convert to Asio's for the backends.
-Code that builds on both runtimes -- the shared tests, the docs, `request_handlers` -- makes its
-buffers with `make_buffer()`, and writes `buffer += n` (capy's buffers have no `+`). A COROSIO
-tree's `test_all` compiles every public header on its own and fails if Asio comes along
+written in terms of capy's buffers, which `h1/io.hpp` converts at the boundary. **The public
+headers include nothing of Asio at all**, but for `ext/asio/`: the API takes the runtime's
+`ConstBuffer` and `MutableBuffer`, capy's, which `Reader` and `Writer` convert to Asio's for the
+backends. Code makes its buffers with `make_buffer()`, and writes `buffer += n` (capy's buffers
+have no `+`). `test_all` compiles every public header on its own and fails if Asio comes along
 (`test/CMakeLists.txt`); the stream helpers in Asio's buffers, `io::read_some()` and the like, are
-in `net.hpp` for that reason. They reach
-the runtime through `anyhttp/runtime.hpp`, `anyhttp/net.hpp` and `anyhttp/formatter.hpp`, which
-include the `asio/` or `corosio/` header of the build's runtime. Addresses and endpoints are the
-runtime's own (`IpAddress`, `TcpEndpoint`, `UdpEndpoint`); where the two differ, `net.hpp` declares
-a function each runtime defines (`io::make_address()`, `io::to_sockaddr()`, ...). Verify in a
-COROSIO tree that no library object includes more of Asio:
+in `net.hpp` for that reason. They reach the runtime through `anyhttp/runtime.hpp`,
+`anyhttp/net.hpp` and `anyhttp/formatter.hpp`, which include the `corosio/` header. Addresses and
+endpoints are Corosio's (`IpAddress`, `TcpEndpoint`, `UdpEndpoint`). Verify that no library object
+includes more of Asio:
 
 ```
-ninja -C build-corosio -t deps | awk '/^[^ ].*: #deps/{o=$1} /boost\/asio\// && !/boost\/asio\/((buffer|is_contiguous_iterator|version)\.hpp|detail\/)/{print o}' | grep anyhttp.dir | sort -u
+ninja -C build -t deps | awk '/^[^ ].*: #deps/{o=$1} /boost\/asio\// && !/boost\/asio\/((buffer|is_contiguous_iterator|version)\.hpp|detail\/)/{print o}' | grep anyhttp.dir | sort -u
 ```
 
-It must print nothing. (Test objects may: `test_external.cpp` runs its child processes on an ASIO
-context on both runtimes.)
+It must print nothing. (Test objects may: `test_external.cpp` runs its child processes on a context
+of Asio's, and the bridge's tests are about Asio.)
 
 QUIC and HTTP/3 are two layers, and each shares one implementation between server and client.
 `quic/session.*` has all ngtcp2 callbacks, packet writing, timers and connection flow control,
@@ -259,26 +255,17 @@ shared files.
 ## Conventions
 
 - clang-format is authoritative: 3-space indent, 100 columns.
-- The two I/O runtimes are ASIO and COROSIO: `ANYHTTP_ASIO`/`ANYHTTP_COROSIO`,
-  `asio/`/`corosio/`, `build-corosio/`. "capy" names only the library itself (`capy::task`,
-  `<boost/capy/...>`), the non-I/O base that corosio adds I/O to.
-- Where the two runtimes differ by more than a few lines, each gets a file of its own, of the same
-  name in `asio/` and `corosio/`, with the same definitions in the same order, so that the pair can
-  be read side by side: `runtime.hpp`, `net.hpp`, `src/*/net.cpp`. What both share stays in the
-  generic file of that name (`anyhttp/runtime.hpp`, which selects one of the two, `anyhttp/net.hpp`,
-  `src/net.cpp`). The test fixtures follow the old pattern, `test/test_fixtures_*.hpp`. Keep the
-  order when adding to either.
-- On COROSIO, the sockets, timers, resolver and strands come from the client's or server's
+- In prose, the libraries are Asio, Corosio and Capy. "capy" in code names only the library
+  itself (`capy::task`, `<boost/capy/...>`), the non-I/O base that corosio adds I/O to. ASIO and
+  COROSIO were the two I/O runtimes, and stay in what is history.
+- The sockets, timers, resolver and strands come from the client's or server's
   `IoBackend`, a `bound_io_backend` (`anyhttp/io_backend.hpp`, after nativepg's), never from corosio
   directly: pass the backend along, as `Timer(backend, executor)`, `io::make_socket(backend)`,
-  `io::drain(stream, owner, backend, ...)`, `async_teardown(stream, backend)`. On ASIO,
-  `IoBackend` is the executor. Only `corosio/io_backend.*` names corosio's I/O; TLS is corosio's on
+  `io::drain(stream, owner, backend, ...)`, `async_teardown(stream, backend)`. Only
+  `corosio/io_backend.*` and `ext/asio/io_backend.hpp` name an event loop's I/O; TLS is corosio's on
   any transport. The overloads that take an executor instead use `backend_of(executor)`: corosio's
   for a `corosio::io_context`, or the backend that the context has registered, as an Asio context
   does for `anyhttp/ext/asio/` (`-DANYHTTP_TEST_ASIO_LOOP=ON` runs the tests that way).
-- The runtime comes from the generated `anyhttp/config.hpp` (`cmake/config.hpp.in`), not from a
-  compile definition: a file that tests `ANYHTTP_ASIO`/`ANYHTTP_COROSIO` must include it (or
-  `anyhttp/runtime.hpp`) first, or the test is silently false.
 - Test `.cpp` files put `using namespace testing;` after the includes and use `HasSubstr`,
   `Values`, `Not` unqualified. Never in `test_fixtures.hpp` (it would leak), and not in
   `test_external.cpp`, whose own `Args` alias collides with gmock's.
@@ -299,13 +286,11 @@ constructed, for TCP and QUIC alike, and keeps serving the old ones. curl then f
 `verify result: 20`; the HTTP/3 client (which reads its CA file on every connect) with "unable to
 get local issuer certificate".
 
-**Never reopen a runtime's namespace from generic code.** `namespace anyhttp::io {` (or `errors`,
-`detail`) outside `asio/` and `corosio/` ought to extend the runtime's `anyhttp::asio::io`, and does
-with GCC, but clang makes a namespace of its own: the declarations in it never meet their
-definitions, which shows only at link time. `anyhttp/net.hpp` and `src/net.cpp` open
-`anyhttp::inline asio::io` or `anyhttp::inline corosio::io` by `#if`. A function that a generic
-header would declare and each runtime would define (like `normalize(IpAddress)`) is declared in the
-runtime headers instead.
+**Never reopen the runtime's namespace without its name.** `namespace anyhttp::io {` (or `errors`,
+`detail`) outside `corosio/` ought to extend the runtime's `anyhttp::corosio::io`, and does with
+GCC, but clang makes a namespace of its own: the declarations in it never meet their definitions,
+which shows only at link time. `anyhttp/net.hpp` and `src/net.cpp` open
+`anyhttp::inline corosio::io`.
 
 **One nghttp2 per process.** Version 2 installs as its own package (`<nghttp2v2/nghttp2.h>`,
 `libnghttp2v2`), but still exports nine of version 1's symbol names -- `nghttp2_strerror`,
@@ -315,27 +300,25 @@ other, never both, which is why `H2_LIBRARY` is a build-time choice and `h2v2/` 
 directory rather than a second backend alongside `h2/`. Both headers also use the `NGHTTP2_H`
 include guard, so a translation unit that includes both silently sees only the first.
 
-**One TLS library per process.** By default anyhttp links AWS-LC (statically, from
-`/opt/boringssl`, what `find_package(ssl CONFIG)` provides) together with
-`ngtcp2_crypto_boringssl`. `-DTLS_LIBRARY=OpenSSL` switches to the system OpenSSL (3.5+) and
-`ngtcp2_crypto_ossl`; `build-openssl/` is that tree. The code picks its variant from the TLS
-headers (`OPENSSL_IS_AWSLC` / `OPENSSL_IS_BORINGSSL`), and the `#if`s are confined to
-`QuicSession::configure_tls_context()` / `setup_tls()` and `tls.cpp` -- keep it that way.
-After adding a dependency, check `ldd` of an AWS-LC build shows no `libssl.so.3` /
-`libcrypto.so.3` -- a shared OpenSSL would interpose the executable's AWS-LC symbols. `curl`,
+**One TLS library per process.** anyhttp links the system OpenSSL (3.5+) with `ngtcp2_crypto_ossl`,
+as corosio's TLS stream needs OpenSSL (`TLS_LIBRARY=AWS-LC` stops at configure time: corosio uses
+`BIO_nwrite0`, which AWS-LC does not have). The code for AWS-LC (`OPENSSL_IS_AWSLC` /
+`OPENSSL_IS_BORINGSSL`), which the TLS headers select, is still there, confined to
+`QuicSession::configure_tls_context()` / `setup_tls()` and `tls.cpp` -- keep it that way. After
+adding a dependency, check that `ldd` shows a single `libssl.so.3` / `libcrypto.so.3`. `curl`,
 `osslclient` and `osslserver` are OpenSSL builds and are useful for interop testing.
 
-**A context has to run dry, on both runtimes.** This is anyhttp's doing, not capy's any more. Since
-capy `8e1244f` and corosio `232c79f`, destroying an `io_context` unwinds the coroutines suspended on
-it, provided they are queued as the `coro_chain` that `env->park(h)` returns: whatever in
-`corosio/runtime.hpp` posts a coroutine has to park it that way, and only when it posts it -- a
-`coro_chain` destroyed unconsumed unwinds its whole chain. What that cannot reach is a cycle
-through an object that only comes apart by running. `QuicServerSession::do_session()` waits on an
-event of the session that its own completion handler keeps alive, and a client frame that holds its
-`Session` or `Request` holds the `Completion` it is waiting on. HTTP/2 and HTTP/3 leak without the
-drain on ASIO as well; HTTP/1.1 does not. LeakSanitizer does not see all of it, because capy pools
-frames below 2 KiB: count destructors to be sure. Tests run their servers and clients to their end
--- `server.reset()` on the server's own thread, then let `run()` return.
+**A context has to run dry, Corosio's and Asio's.** This is anyhttp's doing, not capy's any more.
+Since capy `8e1244f` and corosio `232c79f`, destroying an `io_context` unwinds the coroutines
+suspended on it, provided they are queued as the `coro_chain` that `env->park(h)` returns: whatever
+in `corosio/runtime.hpp` posts a coroutine has to park it that way, and only when it posts it -- a
+`coro_chain` destroyed unconsumed unwinds its whole chain. What that cannot reach is a cycle through
+an object that only comes apart by running. `QuicServerSession::do_session()` waits on an event of
+the session that its own completion handler keeps alive, and a client frame that holds its `Session`
+or `Request` holds the `Completion` it is waiting on. HTTP/2 and HTTP/3 leak without the drain on
+Asio's event loop as well; HTTP/1.1 does not. LeakSanitizer does not see all of it, because capy
+pools frames below 2 KiB: count destructors to be sure. Tests run their servers and clients to their
+end -- `server.reset()` on the server's own thread, then let `run()` return.
 
 **Benchmarking.** Confirm `UDP listening` appears in the server log before starting a load run: a
 failed `bind()` aborts quietly and h2load will happily measure whatever other server owns the

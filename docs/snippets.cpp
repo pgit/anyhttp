@@ -411,10 +411,10 @@ IoTask<std::string> quic_hello(Executor executor, std::string host, std::string 
 
 // -------------------------------------------------------------------------------------------------
 //
-// The shape of an operation on either runtime, with the types the aliases stand for.
+// The shape of an operation, with the types the aliases stand for.
 //
 
-// [shape-corosio]
+// [shape]
 boost::capy::task<std::size_t> read_twice(Reader& reader, boost::capy::mutable_buffer buffer)
 {
    // The coroutine, which is all there is.
@@ -428,11 +428,6 @@ boost::capy::task<std::size_t> read_twice(Reader& reader, boost::capy::mutable_b
    auto [next_ec, m] = co_await std::move(next);
    co_return n + m;
 }
-// [shape-corosio-end]
-
-// -------------------------------------------------------------------------------------------------
-//
-// What only the ASIO runtime has.
-//
+// [shape-end]
 
 } // namespace snippets
