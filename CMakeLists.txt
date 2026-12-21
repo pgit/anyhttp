@@ -43,6 +43,13 @@ option(ANYHTTP_BUILD_DOCS
        "Build the code of the guide, and add the 'docs' target where Doxygen and Sphinx are there"
        ${PROJECT_IS_TOP_LEVEL})
 
+# There used to be two I/O runtimes, ANYHTTP_API=ASIO and COROSIO. A parent that still asks for
+# COROSIO gets what it asked for, but one that asks for ASIO would get something else.
+if (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL "COROSIO")
+    message(FATAL_ERROR "ANYHTTP_API=${ANYHTTP_API}: the ASIO runtime is gone, anyhttp runs on "
+                        "Corosio, and on Asio's event loop through include/anyhttp/ext/asio/")
+endif()
+
 if (DEFINED ENV{GITHUB_ACTIONS})
     add_compile_definitions(GITHUB_ACTIONS)
 endif()
