@@ -36,7 +36,7 @@ jobs:
     # A leg takes about 10 minutes. A test that hangs would hold the runner for GitHub's 6 hours.
     timeout-minutes: 30
     container: &container
-      image: docker.io/psedoc/anyhttp:0.32
+      image: docker.io/psedoc/anyhttp:0.33
       # The Ubuntu 26.04 runner kernel's ASLR entropy is high enough that the binary can land in
       # TSAN's fixed shadow region. TSAN then re-execs itself with
       # personality(ADDR_NO_RANDOMIZE), which docker's default seccomp profile refuses -- the job
