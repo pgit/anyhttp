@@ -117,18 +117,6 @@ jobs:
           ldd build/test/test_all | tee ldd.txt
           ! grep -qE 'lib(ssl|crypto)\.so\.3' ldd.txt
 
-      # TEMPORARY, for PR #79: the test that hangs on Asio's loop in CI, alone and with its log.
-      - name: Diagnose ResetServerDuringRequest over TLS on Asio's loop
-        if: contains(matrix.flavor, 'Asio loop')
-        continue-on-error: true
-        run: >
-          rc=0;
-          env ${{ matrix.opts }} ANYHTTP_TEST_SCHEME=https ANYHTTP_TEST_LOG_LEVEL=trace
-          scripts/watchdog.sh 120 build/test/test_all
-          --gtest_filter=ClientAsyncCancellation/ClientAsyncCancellation.ResetServerDuringRequest/HTTP11
-          --gtest_repeat=50 > diagnose.log 2>&1 || rc=$?;
-          tail -c 300000 diagnose.log; exit $rc
-
       # The watchdog shows what a test that hangs is doing, and fails the step after 10 minutes.
       - name: Run tests
         run: env ${{ matrix.opts }} scripts/watchdog.sh 600 build/test/test_all
