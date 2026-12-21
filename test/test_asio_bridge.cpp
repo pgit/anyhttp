@@ -17,11 +17,13 @@
 #include <boost/asio/detached.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/thread_pool.hpp>
 
+#include <array>
 #include <chrono>
 #include <exception>
 #include <format>
@@ -29,6 +31,8 @@
 #include <stdexcept>
 #include <stop_token>
 #include <thread>
+#include <tuple>
+#include <vector>
 
 using namespace testing;
 
@@ -123,6 +127,52 @@ TEST(AsioBridge, WHEN_stop_is_requested_on_another_thread_THEN_operation_is_canc
    }
 
    work.reset();
+}
+
+//
+// Once a write has failed, as it does when the peer resets the connection, the next one fails as
+// well, and so does every read after the first that fails. Asio up to 1.38 (Boost 1.92) has them
+// wait for an event that a closed socket never gives: TLS writes what is left after a failed write
+// when it reads next, and that waited forever.
+//
+TEST(AsioBridge, WHEN_read_or_write_has_failed_THEN_next_one_fails_too)
+{
+   using boost::asio::ip::tcp;
+   boost::asio::io_context context;
+   tcp::acceptor acceptor(context, {boost::asio::ip::make_address("127.0.0.2"), 0});
+   tcp::socket socket(context), peer(context);
+   socket.connect(acceptor.local_endpoint());
+   acceptor.accept(peer);
+   asio_transport transport(std::move(socket));
+
+   bool done = false;
+   auto test = [&]() -> Task<void> {
+      std::vector<char> data(1 << 20);
+      std::array<char, 100> some;
+      auto [ec, n] = co_await transport.write_some(capy::const_buffer(data.data(), data.size()));
+      EXPECT_FALSE(ec);
+
+      // What the peer leaves unread has it reset the connection when it closes.
+      peer.read_some(boost::asio::buffer(some));
+      peer.close();
+      for (int i = 0; i < 100 && !ec; ++i)
+         std::tie(ec, n) =
+            co_await transport.write_some(capy::const_buffer(data.data(), data.size()));
+      EXPECT_TRUE(ec);
+
+      std::tie(ec, n) = co_await transport.write_some(capy::const_buffer(data.data(), data.size()));
+      EXPECT_TRUE(ec) << "the write after the failed one";
+      for (int i = 0; i < 2; ++i)
+      {
+         std::tie(ec, n) = co_await transport.read_some(capy::mutable_buffer(some.data(), 100));
+         EXPECT_TRUE(ec) << "read " << i;
+      }
+      done = true;
+   };
+   boost::capy::run_async(asio_executor(context.get_executor()), std::stop_token())(test());
+
+   context.run_for(10s);
+   EXPECT_TRUE(done) << "an operation after a failed one did not complete";
 }
 
 /// A context that is neither corosio's nor Asio's has no backend to find.

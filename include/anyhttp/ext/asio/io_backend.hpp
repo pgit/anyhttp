@@ -39,6 +39,7 @@
 
 #include <array>
 #include <chrono>
+#include <coroutine>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -133,6 +134,46 @@ inline boost::asio::any_io_executor context_executor(const boost::asio::any_io_e
    return executor;
 }
 
+/**
+ * A read or a write of asio_transport that, once one in its direction has failed, fails at once
+ * with the same error, for a stream socket does not recover. Asio up to 1.38 (Boost 1.92) has the
+ * socket that a read or a write fails on as though it had nothing left to give in that direction,
+ * and the next operation wait for epoll to say otherwise, which it never does for a socket that is
+ * closed: that operation never completes. A cancellation is no failure, and is not kept.
+ */
+template <typename Awaitable>
+class failed_once
+{
+public:
+   failed_once(error_code& error, Awaitable awaitable) : error_(error)
+   {
+      if (!error_)
+         awaitable_.emplace(std::move(awaitable));
+   }
+
+   bool await_ready() const noexcept { return !awaitable_; }
+
+   std::coroutine_handle<> await_suspend(std::coroutine_handle<> h,
+                                         const boost::capy::await_context* env)
+   {
+      return awaitable_->await_suspend(h, env);
+   }
+
+   results<std::size_t> await_resume()
+   {
+      if (!awaitable_)
+         return {error_, 0};
+      auto result = awaitable_->await_resume();
+      if (const auto& ec = std::get<0>(result); ec && ec != errors::canceled)
+         error_ = ec;
+      return result;
+   }
+
+private:
+   error_code& error_;
+   std::optional<Awaitable> awaitable_;
+};
+
 } // namespace detail
 /// @endcond
 
@@ -151,23 +192,28 @@ public:
    template <capy::MutableBufferSequence Buffers>
    auto read_some(const Buffers& buffers)
    {
-      return socket_.async_read_some(
-         detail::asio_buffers<boost::asio::mutable_buffer, capy::mutable_buffer>(buffers),
-         detail::use_capy);
+      return detail::failed_once(
+         read_error_,
+         socket_.async_read_some(
+            detail::asio_buffers<boost::asio::mutable_buffer, capy::mutable_buffer>(buffers),
+            detail::use_capy));
    }
 
    template <capy::ConstBufferSequence Buffers>
    auto write_some(const Buffers& buffers)
    {
-      return socket_.async_write_some(
-         detail::asio_buffers<boost::asio::const_buffer, capy::const_buffer>(buffers),
-         detail::use_capy);
+      return detail::failed_once(
+         write_error_,
+         socket_.async_write_some(
+            detail::asio_buffers<boost::asio::const_buffer, capy::const_buffer>(buffers),
+            detail::use_capy));
    }
 
    IoTask<> connect(TcpEndpoint remote, std::optional<TcpEndpoint> local)
    {
       boost::system::error_code ec;
       socket_.close(ec);
+      read_error_ = write_error_ = {};
       const auto endpoint = detail::to_asio<boost::asio::ip::tcp>(remote);
       if (socket_.open(endpoint.protocol(), ec); !ec)
          socket_.non_blocking(true, ec);
@@ -204,6 +250,8 @@ public:
 
 private:
    socket_type socket_;
+   // The error that a read or a write has failed with, which the next ones fail with as well.
+   error_code read_error_, write_error_;
 };
 
 // -------------------------------------------------------------------------------------------------
