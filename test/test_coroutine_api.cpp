@@ -10,9 +10,7 @@ namespace http = boost::http;
 
 //
 // The coroutine spelling of the API -- read_some(), write(), write_eof(), submit(), get_response(),
-// connect(), get() -- which both runtimes have: results as tuples, errors reported instead of
-// thrown. The test bodies use nothing else, so that they carry over to the other runtime as they
-// are.
+// connect(), get(): results as tuples, errors reported instead of thrown.
 //
 class CoroutineApi : public ClientAsync
 {
@@ -79,9 +77,8 @@ TEST_P(CoroutineApi, WHEN_exchanging_a_body_THEN_both_sides_see_all_of_it)
    };
 }
 
-#if ANYHTTP_COROSIO
 //
-// On COROSIO, the API's buffers are capy's: a handler that names nothing of Boost.Asio ends a body
+// The API's buffers are capy's: a handler that names nothing of Boost.Asio ends a body
 // with one, and reads into one or into a sequence of them. Spelled the way capy does, not through
 // make_buffer().
 //
@@ -119,7 +116,6 @@ TEST_P(CoroutineApi, WHEN_ending_a_body_with_a_capy_buffer_THEN_the_peer_gets_al
       EXPECT_EQ(body, "Hello, World!");
    };
 }
-#endif
 
 TEST_P(CoroutineApi, WHEN_writing_after_the_end_THEN_error_is_reported_not_thrown)
 {
@@ -145,8 +141,9 @@ TEST_P(CoroutineApi, WHEN_writing_after_the_end_THEN_error_is_reported_not_throw
 
 //
 // A body may end, and its stream close, before the reader comes back for the rest of it -- which
-// has to be there when it does. (HTTP/2 used to drop the stream with the data it held: with ASIO,
-// a reader resumed inline usually kept up; COROSIO, which resumes it later, always lost it.)
+// has to be there when it does. (HTTP/2 used to drop the stream with the data it held: with the
+// ASIO runtime of old, a reader resumed inline usually kept up; corosio, which resumes it later,
+// always lost it.)
 //
 constexpr size_t small_body = 16 * 1024; // well within the flow control window
 

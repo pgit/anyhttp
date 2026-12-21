@@ -66,10 +66,6 @@ public:
    /// What makes the sockets, timers and strands of the client and its sessions.
    const IoBackend& backend() const noexcept { return backend_; }
 
-#if ANYHTTP_ASIO
-   void async_connect(ConnectHandler handler);
-#endif
-
    /// Connects and returns the session, see Client::connect(). Throws what goes wrong.
    Task<Session> async_connect();
 

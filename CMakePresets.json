@@ -9,7 +9,7 @@
         {
             "name": "base",
             "hidden": true,
-            "description": "Every tree is out-of-source and named after its preset, so build-corosio-asan/ is what --preset build-corosio-asan configures",
+            "description": "Every tree is out-of-source and named after its preset, so build-asan/ is what --preset build-asan configures",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/${presetName}"
         },
@@ -29,23 +29,6 @@
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++"
-            }
-        },
-        {
-            "name": "openssl",
-            "hidden": true,
-            "description": "The system OpenSSL (3.5+) and ngtcp2_crypto_ossl instead of the default AWS-LC",
-            "cacheVariables": {
-                "TLS_LIBRARY": "OpenSSL"
-            }
-        },
-        {
-            "name": "corosio",
-            "hidden": true,
-            "description": "The COROSIO I/O runtime, on capy/corosio, which needs OpenSSL",
-            "inherits": "openssl",
-            "cacheVariables": {
-                "ANYHTTP_API": "COROSIO"
             }
         },
         {
@@ -89,7 +72,7 @@
         {
             "name": "build",
             "displayName": "Debug",
-            "description": "What the library is developed with: clang, libc++, AWS-LC, ASIO. Keep this tree on clang, clangd reads its compile_commands.json",
+            "description": "What the library is developed with: clang, libc++, OpenSSL, on corosio's event loop. Keep this tree on clang, clangd reads its compile_commands.json",
             "inherits": [
                 "clang",
                 "base"
@@ -163,105 +146,16 @@
             }
         },
         {
-            "name": "build-openssl",
-            "displayName": "OpenSSL",
-            "inherits": [
-                "clang",
-                "openssl",
-                "base"
-            ],
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "build-openssl-release",
-            "displayName": "OpenSSL, Release",
-            "description": "The ASIO tree bench.sh compares COROSIO with: same TLS library, so the runtime is the only difference",
-            "inherits": [
-                "clang",
-                "openssl",
-                "base"
-            ],
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "build-corosio",
-            "displayName": "COROSIO",
-            "description": "The COROSIO I/O runtime, see docs/corosio-port-plan.md; capy and corosio are FetchContent'd at pinned SHAs",
-            "inherits": [
-                "clang",
-                "corosio",
-                "base"
-            ],
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "build-corosio-release",
-            "displayName": "COROSIO, Release",
-            "description": "Benchmark COROSIO with this one",
-            "inherits": [
-                "clang",
-                "corosio",
-                "base"
-            ],
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "build-corosio-gcc",
-            "displayName": "COROSIO, GCC, libstdc++",
-            "description": "GCC is pickier about coroutine expressions than clang, so keep a co_await out of any larger expression",
-            "inherits": [
-                "gcc",
-                "corosio",
-                "base"
-            ],
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "build-corosio-asan",
-            "displayName": "COROSIO, AddressSanitizer",
-            "inherits": [
-                "clang",
-                "corosio",
-                "asan",
-                "base"
-            ]
-        },
-        {
-            "name": "build-corosio-on-asio",
-            "displayName": "COROSIO, tests on Asio's event loop",
+            "name": "build-on-asio",
+            "displayName": "Debug, tests on Asio's event loop",
             "description": "ANYHTTP_TEST_ASIO_LOOP: the fixtures run the tests on an io_context of Asio's, through the backend of include/anyhttp/ext/asio/io_backend.hpp",
             "inherits": [
                 "clang",
-                "corosio",
                 "base"
             ],
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "ANYHTTP_TEST_ASIO_LOOP": "ON"
-            }
-        },
-        {
-            "name": "build-corosio-tsan",
-            "displayName": "COROSIO, ThreadSanitizer, multithreaded",
-            "description": "MULTITHREADED makes the fixtures run the tests on all cores, a strand per connection. Runs clean; a report with an anyhttp frame at the racing access is ours",
-            "inherits": [
-                "clang",
-                "corosio",
-                "tsan",
-                "base"
-            ],
-            "cacheVariables": {
-                "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g -DMULTITHREADED"
             }
         },
         {
@@ -291,47 +185,20 @@
         {
             "name": "build-h2v2-release",
             "displayName": "nghttp2 v2, Release",
-            "description": "On OpenSSL, so that bench.sh -2 can put its HTTP/2 beside the other two servers' with the HTTP/2 library as the only difference",
+            "description": "So that bench.sh -2 can put its HTTP/2 beside the other server's with the HTTP/2 library as the only difference",
             "inherits": [
                 "clang",
-                "h2v2",
-                "openssl",
-                "base"
-            ],
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "build-corosio-h2v2-release",
-            "displayName": "COROSIO, nghttp2 v2, Release",
-            "description": "So that bench.sh -2 has nghttp2 version 2 on both I/O runtimes, beside build-h2v2-release/",
-            "inherits": [
-                "clang",
-                "corosio",
                 "h2v2",
                 "base"
             ],
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
-        },
-        {
-            "name": "build-corosio-h2v2-asan",
-            "displayName": "COROSIO, nghttp2 v2, AddressSanitizer",
-            "description": "h2v2/ on the other runtime: its write path hands nghttp2 a pointer into the caller's buffer, and COROSIO resumes the writers differently",
-            "inherits": [
-                "clang",
-                "corosio",
-                "h2v2",
-                "asan",
-                "base"
-            ]
         },
         {
             "name": "build-deploy",
             "displayName": "For cmake --install",
-            "description": "Release, without the tests and thus without cfssl and the test PKI, and without the code of the guide. On AWS-LC, which links statically: a TLS library the target machine does not have to provide",
+            "description": "Release, without the tests and thus without cfssl and the test PKI, and without the code of the guide",
             "inherits": [
                 "clang",
                 "base"
@@ -373,36 +240,8 @@
             "configurePreset": "build-coverage"
         },
         {
-            "name": "build-openssl",
-            "configurePreset": "build-openssl"
-        },
-        {
-            "name": "build-openssl-release",
-            "configurePreset": "build-openssl-release"
-        },
-        {
-            "name": "build-corosio",
-            "configurePreset": "build-corosio"
-        },
-        {
-            "name": "build-corosio-release",
-            "configurePreset": "build-corosio-release"
-        },
-        {
-            "name": "build-corosio-gcc",
-            "configurePreset": "build-corosio-gcc"
-        },
-        {
-            "name": "build-corosio-asan",
-            "configurePreset": "build-corosio-asan"
-        },
-        {
-            "name": "build-corosio-on-asio",
-            "configurePreset": "build-corosio-on-asio"
-        },
-        {
-            "name": "build-corosio-tsan",
-            "configurePreset": "build-corosio-tsan"
+            "name": "build-on-asio",
+            "configurePreset": "build-on-asio"
         },
         {
             "name": "build-h2v2",
@@ -415,14 +254,6 @@
         {
             "name": "build-h2v2-release",
             "configurePreset": "build-h2v2-release"
-        },
-        {
-            "name": "build-corosio-h2v2-release",
-            "configurePreset": "build-corosio-h2v2-release"
-        },
-        {
-            "name": "build-corosio-h2v2-asan",
-            "configurePreset": "build-corosio-h2v2-asan"
         },
         {
             "name": "build-deploy",
@@ -478,38 +309,8 @@
             "inherits": "base"
         },
         {
-            "name": "build-openssl",
-            "configurePreset": "build-openssl",
-            "inherits": "base"
-        },
-        {
-            "name": "build-openssl-release",
-            "configurePreset": "build-openssl-release",
-            "inherits": "base"
-        },
-        {
-            "name": "build-corosio",
-            "configurePreset": "build-corosio",
-            "inherits": "base"
-        },
-        {
-            "name": "build-corosio-release",
-            "configurePreset": "build-corosio-release",
-            "inherits": "base"
-        },
-        {
-            "name": "build-corosio-gcc",
-            "configurePreset": "build-corosio-gcc",
-            "inherits": "base"
-        },
-        {
-            "name": "build-corosio-asan",
-            "configurePreset": "build-corosio-asan",
-            "inherits": "base"
-        },
-        {
-            "name": "build-corosio-tsan",
-            "configurePreset": "build-corosio-tsan",
+            "name": "build-on-asio",
+            "configurePreset": "build-on-asio",
             "inherits": "base"
         },
         {
@@ -525,16 +326,6 @@
         {
             "name": "build-h2v2-release",
             "configurePreset": "build-h2v2-release",
-            "inherits": "base"
-        },
-        {
-            "name": "build-corosio-h2v2-release",
-            "configurePreset": "build-corosio-h2v2-release",
-            "inherits": "base"
-        },
-        {
-            "name": "build-corosio-h2v2-asan",
-            "configurePreset": "build-corosio-h2v2-asan",
             "inherits": "base"
         }
     ]

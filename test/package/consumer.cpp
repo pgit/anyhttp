@@ -6,13 +6,8 @@
 #include <anyhttp/server.hpp>
 #include <anyhttp/session.hpp>
 
-#if ANYHTTP_COROSIO
 #include <boost/corosio/io_context.hpp>
 using IoContext = boost::corosio::io_context;
-#else
-#include <boost/asio/io_context.hpp>
-using IoContext = boost::asio::io_context;
-#endif
 
 #include <format>
 #include <optional>

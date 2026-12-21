@@ -1,7 +1,7 @@
 #pragma once
 
 //
-// The event loop, as anyhttp sees it on COROSIO: what makes the sockets, the timers and the strands
+// The event loop, as anyhttp sees it: what makes the sockets, the timers and the strands
 // that a client or a server runs on. All of it is type-erased, so that the protocol code is
 // compiled once, whatever the event loop is. The one for corosio is in corosio/io_backend.hpp.
 //
@@ -17,14 +17,11 @@
 //    any_datagram_socket    for QUIC
 //    io_backend             names its executor, makes strands, and resolves names
 //
-// The rest of the runtime layer is in anyhttp/runtime.hpp, which includes this. ASIO, as a runtime
-// of its own, has none of it: there, the executor does what the backend does here, see IoBackend.
+// The rest of the runtime layer is in anyhttp/runtime.hpp, which includes this. The backend for
+// Asio's event loop is in anyhttp/ext/asio/io_backend.hpp.
 //
 
 #include "anyhttp/config.hpp"
-
-#if ANYHTTP_COROSIO
-
 #include "anyhttp/corosio/runtime.hpp"
 
 #include <boost/capy/concept/read_stream.hpp>
@@ -506,5 +503,3 @@ bound_io_backend backend_of(Executor executor);
 // =================================================================================================
 
 } // namespace anyhttp::inline corosio
-
-#endif // ANYHTTP_COROSIO

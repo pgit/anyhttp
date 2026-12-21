@@ -2,17 +2,8 @@
 
 #include "common.hpp"
 
-#if ANYHTTP_COROSIO
 #include <boost/capy/concept/mutable_buffer_sequence.hpp>
 #include <boost/capy/concept/read_stream.hpp>
-#else
-#include "anyhttp/asio/concepts.hpp"
-
-#include <boost/asio/associated_executor.hpp>
-#include <boost/asio/async_result.hpp>
-#include <boost/asio/bind_executor.hpp>
-#include <boost/asio/buffer.hpp>
-#endif
 
 #include <concepts>
 #include <memory>
@@ -61,12 +52,7 @@ public:
 
    /**
     * \return The executor of the session this message belongs to, or an empty one after
-    * \c reset().
-    *
-    * Without one, what is started on an empty handle with a completion token cannot complete the
-    * way ASIO promises: it fails with \c errors::bad_descriptor from inside the call, and a token
-    * that needs an executor of the operation, as \c cancel_after does for its timer, throws
-    * \c bad_executor instead. Awaited, it just fails.
+    * \c reset(). An operation on an empty handle fails.
     */
    executor_type get_executor() const noexcept;
 
@@ -77,92 +63,23 @@ public:
    /// \return What the incoming message announced as its body length, if it announced one.
    std::optional<size_t> content_length() const noexcept;
 
-#if ANYHTTP_ASIO
    /**
-    * Reads a part of the incoming body.
+    * Reads a part of the incoming body: <tt>auto [ec, n] = co_await reader.read_some(buffer);</tt>
     *
     * The end of the body is reported as \c errors::eof with zero bytes, as the runtime does
     * everywhere else, and so is every read after it. A body cut short by a reset stream or a lost
-    * connection completes with \c errors::partial_message instead. See the page on the end of
-    * a body.
+    * connection fails with \c errors::partial_message instead. See the page on the end of a body.
     *
-    * \param buffer Where to put what has been read, which has to stay valid until the operation
-    *               completes.
-    * \param token The completion token, for a handler of the signature \c ReadSome.
-    * \return What \p token makes of the operation.
+    * \param buffer Where to put what has been read, which has to stay valid until the read is
+    *               done.
+    * \return The error, and how many bytes have been read.
     */
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(ReadSome) CompletionToken = DefaultCompletionToken>
-   auto async_read_some(MutableBuffer buffer, CompletionToken&& token = CompletionToken())
-   {
-      //
-      // Binding an executor to the initiating function lets tokens that need one -- the timer
-      // behind cancel_after -- find it here, see Writer.
-      //
-      return boost::asio::async_initiate<CompletionToken, ReadSome>(
-         boost::asio::bind_executor(boost::asio::get_associated_executor(token, get_executor()),
-                                    [this](ReadSomeHandler handler, MutableBuffer buffer) { //
-                                       async_read_some_any(buffer, std::move(handler));
-                                    }),
-         token, buffer);
-   }
-
-   /**
-    * \overload
-    *
-    * When given an actual sequence of buffers, this fills only the first non-empty one.
-    *
-    * \param buffers Where to put what has been read, which has to stay valid until the operation
-    *                completes.
-    * \param token The completion token, for a handler of the signature \c ReadSome.
-    * \return What \p token makes of the operation.
-    */
-   template <typename Buffers,
-             BOOST_ASIO_COMPLETION_TOKEN_FOR(ReadSome) CompletionToken = DefaultCompletionToken>
-      requires(boost::asio::is_mutable_buffer_sequence<Buffers>::value &&
-               !std::convertible_to<const Buffers&, MutableBuffer>)
-   auto async_read_some(const Buffers& buffers, CompletionToken&& token = CompletionToken())
-   {
-      for (auto& buffer : buffers)
-         if (buffer.size() > 0)
-            return async_read_some(MutableBuffer(buffer), std::forward<CompletionToken>(token));
-
-      return async_read_some(MutableBuffer{}, std::forward<CompletionToken>(token));
-   }
-#endif
-
-   //
-   // The coroutine spelling of the operation(s) above, which both runtimes have: no completion
-   // token, the result as a tuple, and errors reported, never thrown. Code that has to compile
-   // with either runtime -- the library's own request handlers, the shared tests -- uses this.
-   //
-
-   /// Reads a part of the incoming body: <tt>auto [ec, n] = co_await reader.read_some(buffer);</tt>
-   /// \param buffer Where to put what has been read.
-   /// \return The error, and how many bytes have been read.
    IoTask<size_t> read_some(MutableBuffer buffer);
 
-#if ANYHTTP_ASIO
    /// \overload
    ///
-   /// As with async_read_some(), this fills only the first non-empty buffer.
-   ///
-   /// \param buffers Where to put what has been read.
-   /// \return The error, and how many bytes have been read.
-   template <typename Buffers>
-      requires(boost::asio::is_mutable_buffer_sequence<Buffers>::value &&
-               !std::convertible_to<const Buffers&, MutableBuffer>)
-   IoTask<size_t> read_some(const Buffers& buffers)
-   {
-      for (auto& buffer : buffers)
-         if (buffer.size() > 0)
-            return read_some(MutableBuffer(buffer));
-      return read_some(MutableBuffer{});
-   }
-#else
-   /// \overload
-   ///
-   /// For capy's buffer sequences, which is what makes a Reader a \c capy::ReadStream. This, too,
-   /// fills only the first non-empty buffer.
+   /// For capy's buffer sequences, which is what makes a Reader a \c capy::ReadStream. This fills
+   /// only the first non-empty buffer.
    template <capy::MutableBufferSequence Buffers>
       requires(!std::convertible_to<const Buffers&, MutableBuffer>)
    IoTask<size_t> read_some(Buffers buffers)
@@ -173,7 +90,6 @@ public:
             return read_some(buffer);
       return read_some(MutableBuffer{});
    }
-#endif
 
 protected:
    /// \cond internal
@@ -182,18 +98,10 @@ protected:
    /// \endcond
 
 private:
-#if ANYHTTP_ASIO
-   void async_read_some_any(MutableBuffer buffer, ReadSomeHandler&& handler);
-#endif
-
    std::shared_ptr<Impl> impl_;
 };
 
-#if ANYHTTP_COROSIO
 static_assert(capy::ReadStream<Reader>);
-#else
-static_assert(AsyncReadStream<Reader>);
-#endif
 
 // =================================================================================================
 

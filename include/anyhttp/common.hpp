@@ -150,27 +150,22 @@ inline Fields fields(std::initializer_list<std::pair<std::string_view, FieldValu
 
 // =================================================================================================
 
-/// The completion signature of \c Reader::async_read_some: the error and the bytes read.
+/// The completion signature of a read, as \c Reader::read_some: the error and the bytes read.
 using ReadSome = void(error_code, size_t);
 using ReadSomeHandler = Completion<ReadSome>;
 
 using WriteSome = void(error_code, size_t);
 using WriteSomeHandler = Completion<WriteSome>;
 
-/// The completion signature of \c Writer::async_write and \ref Writer::async_write_eof, with the
-/// error and how many bytes of the buffer the writer has taken -- all of them, unless it failed or
-/// was cancelled. Those are the caller's no longer, so what is left to write starts after them.
+/// The completion signature of \c Writer::write and \ref Writer::write_eof, with the error and
+/// how many bytes of the buffer the writer has taken -- all of them, unless it failed or was
+/// cancelled. Those are the caller's no longer, so what is left to write starts after them.
 using Write = void(error_code, size_t);
 using WriteHandler = Completion<Write>;
 
 /// The completion signature of an operation that has nothing to report but how it went.
 using Status = void(error_code);
 using StatusHandler = Completion<Status>;
-
-#if ANYHTTP_ASIO
-/// What an operation of a runtime that has completion tokens takes when it is given none.
-using DefaultCompletionToken = boost::asio::default_completion_token_t<Executor>;
-#endif
 
 // =================================================================================================
 
@@ -252,7 +247,7 @@ std::string log_prefix(Role role, std::string_view protocol,
 /// Get error message from exception pointer, as used in the completion signature of \c co_spawn().
 std::string what(const std::exception_ptr& ptr);
 
-/// Get error message from a boost::system_error, as thrown by boost ASIO if not caught.
+/// Get error message from a boost::system_error, as thrown by Asio if not caught.
 std::string what(const boost::system::system_error& ex);
 
 /// Get error message from an \c anyhttp::error_code, as reported by the runtime.

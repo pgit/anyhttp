@@ -65,7 +65,9 @@ void corosio_acceptor::listen(const TcpEndpoint& endpoint, listen_options option
          throw std::system_error(ec, "reuse_port");
    }
 
-   // Accept IPv4 clients on an IPv6 listener, too, or not, see asio/net.cpp.
+   // Accept IPv4 clients on an IPv6 listener, too, or not, whatever the system's default is
+   // (net.ipv6.bindv6only). This has to go after open() -- there is no socket to set it on before
+   // that -- and before bind(), which is when it takes effect.
    if (family == boost::corosio::family::v6)
    {
       if (auto ec =

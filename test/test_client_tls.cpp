@@ -8,11 +8,7 @@
 
 #include "anyhttp/net.hpp"
 
-#if ANYHTTP_COROSIO
 #include <boost/corosio/tls_context.hpp>
-#else
-#include <openssl/ssl.h>
-#endif
 
 #include <array>
 #include <chrono>
@@ -46,7 +42,6 @@ struct Peer
    bool close_notify = true; ///< whether it ends the connection with a "close_notify"
 };
 
-#if ANYHTTP_COROSIO
 TlsContext make_peer_context(const Peer& peer)
 {
    const server::Config config;
@@ -60,38 +55,6 @@ TlsContext make_peer_context(const Peer& peer)
       EXPECT_FALSE(context.set_alpn({peer.alpn}));
    return context;
 }
-#else
-int select_alpn(SSL*, const unsigned char** out, unsigned char* outlen, const unsigned char* in,
-                unsigned int inlen, void* arg)
-{
-   const auto& wanted = *static_cast<const std::string_view*>(arg);
-   for (auto list = std::span{in, inlen}; !list.empty() && list.size() > list[0];
-        list = list.subspan(1 + list[0]))
-   {
-      if (std::string_view{reinterpret_cast<const char*>(&list[1]), list[0]} == wanted)
-      {
-         *out = &list[1];
-         *outlen = list[0];
-         return SSL_TLSEXT_ERR_OK;
-      }
-   }
-   return SSL_TLSEXT_ERR_NOACK;
-}
-
-TlsContext make_peer_context(const Peer& peer)
-{
-   const server::Config config;
-   boost::asio::ssl::context context{boost::asio::ssl::context::tls_server};
-   context.use_certificate_chain_file(config.tls_certificate_chain);
-   context.use_private_key_file(config.tls_private_key, boost::asio::ssl::context::pem);
-   if (peer.tls12)
-      SSL_CTX_set_max_proto_version(context.native_handle(), TLS1_2_VERSION);
-   if (!peer.alpn.empty())
-      SSL_CTX_set_alpn_select_cb(context.native_handle(), select_alpn,
-                                 const_cast<std::string_view*>(&peer.alpn));
-   return context;
-}
-#endif
 
 } // namespace
 
@@ -443,11 +406,7 @@ TEST_P(ClientTlsEnd, WHEN_shutdown_is_cancelled_THEN_it_says_so_and_can_be_tried
    run(
       [&](client::Client& client) -> Task<void> {
          auto session = check(co_await client.connect());
-#if ANYHTTP_COROSIO
          std::tie(first) = co_await stop_after(50ms, session.shutdown());
-#else
-         std::tie(first) = co_await session.async_shutdown(cancel_after(50ms, as_tuple));
-#endif
          std::tie(second) = co_await session.shutdown();
       },
       Then::answer_late);

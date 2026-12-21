@@ -52,15 +52,9 @@ protected:
 TEST_F(ClientConnect, WHEN_unknown_host_THEN_completes_with_host_not_found_eventually)
 {
    auto ec = connect(boost::urls::url("http://this-domain-does-not-exist:12345"));
-#if ANYHTTP_COROSIO
    // corosio maps the errors of getaddrinfo() onto generic ones
    EXPECT_TRUE(ec == errc::no_such_device_or_address || ec == errc::resource_unavailable_try_again)
       << ec.message();
-#else
-   EXPECT_TRUE(ec == boost::asio::error::netdb_errors::host_not_found ||
-               ec == boost::asio::error::netdb_errors::host_not_found_try_again)
-      << ec.message();
-#endif
 }
 
 TEST_F(ClientConnect, WHEN_wrong_port_THEN_completes_with_connection_refused)
@@ -70,7 +64,6 @@ TEST_F(ClientConnect, WHEN_wrong_port_THEN_completes_with_connection_refused)
              errc::connection_refused);
 }
 
-#if ANYHTTP_COROSIO
 TEST_F(ClientConnect, WHEN_connect_is_stopped_THEN_returns_operation_canceled)
 {
    client::Client client(context.get_executor(),
@@ -82,19 +75,6 @@ TEST_F(ClientConnect, WHEN_connect_is_stopped_THEN_returns_operation_canceled)
    context.run();
    EXPECT_EQ(result, errc::operation_canceled);
 }
-#else
-TEST_F(ClientConnect, WHEN_async_connect_is_cancelled_THEN_returns_operation_canceled)
-{
-   client::Config config{.url = boost::urls::url("http://localhost:12345")};
-   client::Client client(context.get_executor(), config);
-   client.async_connect(cancel_after(0ms, [this](boost::system::error_code ec, Session session) {
-      loge("ERROR: {}", ec.message());
-      EXPECT_EQ(ec, boost::system::errc::operation_canceled);
-   }));
-
-   context.run();
-}
-#endif
 
 // -------------------------------------------------------------------------------------------------
 
@@ -158,7 +138,6 @@ TEST_F(ClientConnect, WHEN_http3_connect_is_cancelled_THEN_its_connection_ends_w
    };
 
    const auto start = std::chrono::steady_clock::now();
-#if ANYHTTP_COROSIO
    auto connect = [](client::Client& client, auto& on_return) -> Task<void> {
       auto [ec, session] = co_await client.connect();
       on_return(ec);
@@ -170,11 +149,6 @@ TEST_F(ClientConnect, WHEN_http3_connect_is_cancelled_THEN_its_connection_ends_w
    std::stop_source stop;
    boost::capy::run_async(context.get_executor(), stop.get_token())(connect(client, on_return));
    launch(context.get_executor(), stop_later(stop));
-#else
-   client.async_connect(cancel_after(100ms, [&](boost::system::error_code ec, Session) { //
-      on_return(ec);
-   }));
-#endif
    context.run();
 
    EXPECT_LT(std::chrono::steady_clock::now() - start, 5s);
@@ -461,7 +435,6 @@ TEST_P(ClientTlsKeyLog, WHEN_keylog_file_is_set_THEN_both_ends_log_the_same_secr
 {
    ASSERT_EQ(get(), error_code{});
 
-#if ANYHTTP_COROSIO
    if (GetParam() != anyhttp::Protocol::h3)
    {
       // corosio's TLS stream has no keylog; the server's QUIC context opened the file all the same
@@ -469,7 +442,6 @@ TEST_P(ClientTlsKeyLog, WHEN_keylog_file_is_set_THEN_both_ends_log_the_same_secr
       EXPECT_THAT(lines(server_file), IsEmpty());
       return;
    }
-#endif
 
    const auto logged = lines(client_file);
    EXPECT_EQ(logged, lines(server_file));
@@ -508,13 +480,7 @@ protected:
    }
 };
 
-INSTANTIATE_TEST_SUITE_P(ClientTlsBadKeyLog, ClientTlsBadKeyLog,
-                         Values(anyhttp::Protocol::h3
-#if ANYHTTP_ASIO
-                                ,
-                                anyhttp::Protocol::h1, anyhttp::Protocol::h2
-#endif
-                                ),
+INSTANTIATE_TEST_SUITE_P(ClientTlsBadKeyLog, ClientTlsBadKeyLog, Values(anyhttp::Protocol::h3),
                          NameGenerator);
 
 TEST_P(ClientTlsBadKeyLog, WHEN_keylog_file_cannot_be_opened_THEN_connect_fails)

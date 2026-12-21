@@ -122,8 +122,8 @@ void Server::Impl::start()
 {
    //
    // On the acceptor's executor, see accept_executor_. With several threads, the loop would need a
-   // strand of its own anyway: it waits for the sessions to finish on a Signal, which COROSIO's
-   // capy primitives allow only on an executor that never runs the waiter concurrently with itself.
+   // strand of its own anyway: it waits for the sessions to finish on a Signal, which capy's
+   // primitives allow only on an executor that never runs the waiter concurrently with itself.
    //
    loops_.launch(accept_executor_, tcp_accept_loop(),
                  [self = shared_from_this()](const std::exception_ptr& ex) {
@@ -178,9 +178,8 @@ void Server::Impl::destroy()
 // -------------------------------------------------------------------------------------------------
 
 /**
- * The stop is requested at the call, not once the wait is awaited: an ASIO coroutine that has been
- * cancelled throws from the co_await before the wait ever starts, and the server has to have been
- * destroyed all the same.
+ * The stop is requested at the call, not once the wait is awaited: a coroutine that has been
+ * cancelled may never get to the wait, and the server has to have been destroyed all the same.
  *
  * The loops are joined first: they wait for their connections, which are what launch request
  * handlers, so once they are over, no new handler can come along to be missed by the second join.

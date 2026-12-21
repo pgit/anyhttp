@@ -40,23 +40,13 @@ std::optional<size_t> Reader::content_length() const noexcept
 static IoTask<size_t> no_reader() { co_return std::tuple{errors::bad_descriptor, size_t{0}}; }
 
 //
-// The API speaks the runtime's buffers, the backends Asio's, which are the same type on ASIO.
+// The API speaks capy's buffers, the backends Asio's.
 //
 IoTask<size_t> Reader::read_some(MutableBuffer buffer)
 {
    return impl_ ? impl_->read_some(boost::asio::mutable_buffer(buffer.data(), buffer.size()))
                 : no_reader();
 }
-
-#if ANYHTTP_ASIO
-void Reader::async_read_some_any(MutableBuffer buffer, ReadSomeHandler&& handler)
-{
-   if (impl_)
-      impl_->async_read_some(buffer, std::move(handler));
-   else
-      std::move(handler)(errors::bad_descriptor, 0);
-}
-#endif
 
 // =================================================================================================
 

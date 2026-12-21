@@ -2,15 +2,8 @@
 
 #include "common.hpp"
 
-#if ANYHTTP_COROSIO
 #include <boost/capy/concept/const_buffer_sequence.hpp>
 #include <boost/capy/concept/write_stream.hpp>
-#else
-#include <boost/asio/associated_executor.hpp>
-#include <boost/asio/async_result.hpp>
-#include <boost/asio/bind_executor.hpp>
-#include <boost/asio/buffer.hpp>
-#endif
 
 #include <memory>
 #include <optional>
@@ -66,80 +59,32 @@ public:
    /// \param content_length The length, or nothing to take back what has been announced.
    void content_length(std::optional<size_t> content_length);
 
-#if ANYHTTP_ASIO
    /**
-    * Writes \p buffer as part of the outgoing body, which stays open for more.
+    * Writes \p buffer as part of the outgoing body, which stays open for more:
+    * <tt>auto [ec, n] = co_await writer.write(buffer);</tt>
     *
-    * An empty buffer writes nothing and completes immediately -- use \c async_write_eof() to end
-    * the body.
+    * An empty buffer writes nothing and is done at once -- use \c write_eof() to end the body.
     *
-    * \param buffer What to write, which has to stay valid until the operation completes.
-    * \param token The completion token, for a handler of the signature \c Write.
-    * \return What \p token makes of the operation.
+    * \param buffer What to write, which has to stay valid until the write is done.
+    * \return The error, and how many bytes of \p buffer the writer has taken, see \c Write.
     */
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Write) CompletionToken = DefaultCompletionToken>
-   auto async_write(ConstBuffer buffer, CompletionToken&& token = CompletionToken())
-   {
-      return boost::asio::async_initiate<CompletionToken, Write>(
-         boost::asio::bind_executor(write_executor(token),
-                                    [this](WriteHandler handler, ConstBuffer buffer) { //
-                                       async_write_any(std::move(handler), buffer, false);
-                                    }),
-         token, buffer);
-   }
+   IoTask<size_t> write(ConstBuffer buffer);
 
    /**
-    * Writes \p buffer as the last part of the outgoing body and ends it.
+    * Writes \p buffer, if any, as the last part of the outgoing body and ends it:
+    * <tt>auto [ec, n] = co_await writer.write_eof();</tt>
     *
     * Both go out together, so ending a body that has a tail of data left costs no more than
     * writing that tail: no second, empty write and no extra round trip through the protocol
-    * stack. Re-ending an already-ended body with an empty buffer completes immediately and
-    * changes nothing; with data attached it completes with \c errc::broken_pipe, just as writing
-    * that data would -- there is no body left for it to belong to.
+    * stack. Re-ending an already-ended body with an empty buffer is done at once and changes
+    * nothing; with data attached it fails with \c errc::broken_pipe, just as writing that data
+    * would -- there is no body left for it to belong to.
     *
-    * \param buffer What to write, which has to stay valid until the operation completes.
-    * \param token The completion token, for a handler of the signature \c Write.
-    * \return What \p token makes of the operation.
+    * \param buffer What to write, which has to stay valid until the write is done.
+    * \return The error, and how many bytes of \p buffer the writer has taken, see \c Write.
     */
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Write) CompletionToken = DefaultCompletionToken>
-   auto async_write_eof(ConstBuffer buffer, CompletionToken&& token = CompletionToken())
-   {
-      return boost::asio::async_initiate<CompletionToken, Write>(
-         boost::asio::bind_executor(write_executor(token),
-                                    [this](WriteHandler handler, ConstBuffer buffer) { //
-                                       async_write_any(std::move(handler), buffer, true);
-                                    }),
-         token, buffer);
-   }
-
-   /// Ends the outgoing body without writing anything more.
-   /// \param token The completion token, for a handler of the signature \c Write.
-   /// \return What \p token makes of the operation.
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Write) CompletionToken = DefaultCompletionToken>
-   auto async_write_eof(CompletionToken&& token = CompletionToken())
-   {
-      return async_write_eof(ConstBuffer{}, std::forward<CompletionToken>(token));
-   }
-#endif
-
-   //
-   // The coroutine spelling of the operation(s) above, which both runtimes have: no completion
-   // token, the result as a tuple, and errors reported, never thrown. Code that has to compile
-   // with either runtime -- the library's own request handlers, the shared tests -- uses this.
-   //
-
-   /// Writes \p buffer as part of the body: <tt>auto [ec, n] = co_await writer.write(buffer);</tt>
-   /// \param buffer What to write.
-   /// \return The error, and how many bytes of \p buffer the writer has taken, see \c Write.
-   IoTask<size_t> write(ConstBuffer buffer);
-
-   /// Writes \p buffer, if any, and ends the body: <tt>auto [ec, n] = co_await
-   /// writer.write_eof();</tt>
-   /// \param buffer What to write.
-   /// \return The error, and how many bytes of \p buffer the writer has taken, see \c Write.
    IoTask<size_t> write_eof(ConstBuffer buffer = {});
 
-#if ANYHTTP_COROSIO
    /**
     * Writes the first non-empty buffer of \p buffers as part of the body, and yields how much of
     * it the writer has taken: this is what makes a Writer a \c capy::WriteStream. The body stays
@@ -154,7 +99,6 @@ public:
             co_return co_await write(buffer);
       co_return std::tuple{error_code{}, size_t{0}};
    }
-#endif
 
 protected:
    /// \cond internal
@@ -163,31 +107,10 @@ protected:
    /// \endcond
 
 private:
-#if ANYHTTP_ASIO
-   //
-   // Binding an executor to the initiating function lets tokens that need one -- the timer behind
-   // cancel_after -- find it here, with the token's own executor taking precedence as usual. A
-   // writer whose implementation is already gone (the handle was released while a write was still
-   // outstanding, see the SpawnAndForget test) has none to offer, and the token is left with
-   // whatever it brought itself. Such a write fails with bad_descriptor without touching an
-   // executor at all, so an empty one here is never used.
-   //
-   template <typename CompletionToken>
-   boost::asio::associated_executor_t<CompletionToken, executor_type>
-   write_executor(const CompletionToken& token) const noexcept
-   {
-      return boost::asio::get_associated_executor(token, get_executor());
-   }
-
-   void async_write_any(WriteHandler&& handler, ConstBuffer buffer, bool eof);
-#endif
-
    std::shared_ptr<Impl> impl_;
 };
 
-#if ANYHTTP_COROSIO
 static_assert(capy::WriteStream<Writer>);
-#endif
 
 // =================================================================================================
 

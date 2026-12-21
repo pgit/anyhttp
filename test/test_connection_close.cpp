@@ -7,10 +7,6 @@
 #include <boost/http/response_parser.hpp>
 #include <boost/http/serializer.hpp>
 
-#if ANYHTTP_ASIO
-#include <boost/asio/ssl/host_name_verification.hpp>
-#endif
-
 #include <array>
 #include <atomic>
 #include <format>
@@ -261,7 +257,7 @@ TEST_F(ConnectionClose, WHEN_handler_says_close_THEN_stream_ends_and_the_rest_is
 //
 // A client that pipelines requests and then resets the connection leaves them in the server's
 // buffer, where they can be parsed without touching the connection. Once the response to the first
-// one has failed, the rest must be dropped: with ASIO, the third write on the dead socket would
+// one has failed, the rest must be dropped: with Asio, the third write on the dead socket would
 // never complete, and the session would hang until the server is destroyed.
 //
 TEST_F(ConnectionClose, WHEN_peer_resets_with_requests_pipelined_THEN_the_rest_are_dropped)
@@ -376,16 +372,11 @@ protected:
    Task<TlsStream> connect_tls()
    {
       auto stream = io::make_tls_stream(co_await connect(), tls_);
-#if ANYHTTP_COROSIO
       stream.tls().set_hostname("127.0.0.2");
-#else
-      stream.set_verify_callback(boost::asio::ssl::host_name_verification("127.0.0.2"));
-#endif
       check(co_await io::handshake(stream, Role::client));
       co_return stream;
    }
 
-#if ANYHTTP_COROSIO
    TlsContext tls_ = std::invoke([] {
       boost::corosio::tls_context context;
       throw_on_error(context.set_min_protocol_version(boost::corosio::tls_version::tls_1_3));
@@ -393,14 +384,6 @@ protected:
       throw_on_error(context.set_verify_mode(boost::corosio::tls_verify_mode::peer));
       return context;
    });
-#else
-   TlsContext tls_ = std::invoke([] {
-      boost::asio::ssl::context context{boost::asio::ssl::context::tlsv13};
-      context.load_verify_file("pki/out/root.pem");
-      context.set_verify_mode(boost::asio::ssl::verify_peer);
-      return context;
-   });
-#endif
 
    static void throw_on_error(error_code ec)
    {

@@ -1,12 +1,10 @@
 //
 // The io_backend, see anyhttp/io_backend.hpp: what a client and a server make their sockets, timers
-// and strands with on COROSIO. A backend that counts what it is asked for, and has that of the
+// and strands with. A backend that counts what it is asked for, and has that of the
 // event loop do it (corosio's, or Asio's with ANYHTTP_TEST_ASIO_LOOP), shows that nothing goes
 // around it.
 //
 #include "test_fixtures.hpp"
-
-#if ANYHTTP_COROSIO
 
 #include "anyhttp/io_backend.hpp"
 #include "anyhttp/request_handlers.hpp"
@@ -149,5 +147,3 @@ TEST_P(Backend, WHEN_client_and_server_have_one_THEN_everything_comes_from_it)
 }
 
 // =================================================================================================
-
-#endif // ANYHTTP_COROSIO

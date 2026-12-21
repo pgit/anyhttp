@@ -6,7 +6,7 @@
 // the serializer takes the body through stream_prepare()/stream_commit() and hands out what goes
 // on the wire with prepare()/consume(). Boost.HTTP's own loops around them (parser::read(),
 // serializer::sink) are written for capy's streams, so these are the same loops on the runtime
-// layer, to run on either runtime. The framing -- chunks, Content-Length, the end of the body --
+// layer, to run on any io_backend. The framing -- chunks, Content-Length, the end of the body --
 // stays the library's.
 //
 // What comes out of here is the runtime's error_code. Boost.HTTP's own codes stay what they are,

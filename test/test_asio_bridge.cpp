@@ -5,8 +5,6 @@
 //
 #include "test_fixtures.hpp"
 
-#if ANYHTTP_COROSIO
-
 #include "anyhttp/ext/asio/capy_spawn.hpp"
 #include "anyhttp/ext/asio/io_backend.hpp"
 #include "anyhttp/request_handlers.hpp"
@@ -183,5 +181,3 @@ TEST(AsioBridge, WHEN_context_has_no_backend_THEN_backend_of_throws)
 }
 
 // =================================================================================================
-
-#endif // ANYHTTP_COROSIO

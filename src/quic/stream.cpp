@@ -164,7 +164,7 @@ void QuicStream::call_read_handler()
 
       if (eof_received)
       {
-         // the end of the body, reported the way ASIO reports it everywhere else
+         // the end of the body, reported the way Asio reports it everywhere else
          swap_and_invoke(read_handler, errors::eof, 0);
          continue;
       }

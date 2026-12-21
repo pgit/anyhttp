@@ -1,9 +1,13 @@
 #pragma once
 
 //
-// The network half of the runtime layer for capy/corosio, see anyhttp/net.hpp. asio/net.hpp
-// defines the same names for Boost.Asio and has their documentation; what is said here is what
-// differs.
+// The network half of the runtime layer, see anyhttp/net.hpp.
+//
+// The sessions are templates over the stream they run on, and there are two of those: a plain
+// TCP socket and a TLS stream on top of one. Beyond reading and writing, a session needs two more
+// things from its stream: the underlying socket, to shut it down or close it, and whether it is
+// encrypted (which tells h2 from h2c). They are reached through stream_traits. Ending the stream
+// itself, which only TLS has to do, is async and comes as a free function, async_teardown().
 //
 // The sockets are those of an io_backend, type-erased, see anyhttp/io_backend.hpp. So nothing in
 // here knows corosio's event loop, and what can be done on the native handle is done there. What is
@@ -145,7 +149,13 @@ static_assert(secure_transport<TlsStream>);
 
 // -------------------------------------------------------------------------------------------------
 
-// I/O on the streams the sessions run on, see asio/net.hpp.
+//
+// I/O on the streams the sessions run on, yielding a tuple:
+//
+//    auto [ec, n] = co_await io::read_some(stream, buffer);
+//
+// The sessions speak Asio's buffers, which these take, and convert to capy's.
+//
 namespace io
 {
 
@@ -155,6 +165,7 @@ auto read_some(Stream& stream, boost::asio::mutable_buffer buffer)
    return stream.read_some(capy::mutable_buffer(buffer.data(), buffer.size()));
 }
 
+/// Writes all of \p buffers, unless an error comes first: <tt>(error_code, size_t)</tt>.
 template <typename Stream, typename ConstBufferSequence>
 auto write(Stream& stream, const ConstBufferSequence& buffers)
 {
@@ -215,6 +226,7 @@ template <>
 struct stream_traits<TcpSocket>
 {
    static TcpSocket& get_socket(TcpSocket& stream) noexcept { return stream; }
+   /// Whether \p stream is encrypted, which is what tells "h2" from "h2c".
    static bool is_tls(const TcpSocket& stream) noexcept { return stream.is_secure(); }
 };
 
@@ -225,8 +237,8 @@ struct stream_traits<TlsStream>
    static bool is_tls(const TlsStream&) noexcept { return true; }
 };
 
-/// Unlike ASIO's, a stream tells no executor: it does not know the strand it is used on. The
-/// session factories are given theirs.
+/// A stream tells no executor: it does not know the strand it is used on. The session factories
+/// are given theirs.
 template <typename Stream>
 concept SocketStream = requires(Stream& stream) {
    { stream_traits<Stream>::get_socket(stream) } -> std::same_as<TcpSocket&>;
@@ -257,6 +269,7 @@ enum class Shutdown
    both
 };
 
+/// Shuts down one or both directions of the connection beneath \p stream.
 template <SocketStream Stream>
 error_code shutdown(Stream& stream, Shutdown what) noexcept
 {
@@ -284,13 +297,14 @@ error_code close(Stream& stream) noexcept
 /// The peer of the socket \p handle, if it is connected.
 std::optional<TcpEndpoint> remote_endpoint(int handle) noexcept;
 
+/// The peer of \p stream, if it is connected.
 template <SocketStream Stream>
 std::optional<TcpEndpoint> remote_endpoint(Stream& stream) noexcept
 {
    return io::remote_endpoint(get_socket(stream).native_handle());
 }
 
-/// What a session runs on, with \p stream in it: the stream itself, as on ASIO.
+/// What a session runs on, with \p stream in it: the stream itself.
 template <SocketStream Stream>
 Stream session_stream(Stream&& stream)
 {
@@ -338,6 +352,17 @@ template <SocketStream Stream>
 Task<error_code> async_teardown(Stream& stream)
 {
    const Executor executor = co_await capy::this_coro::executor;
+   /**
+    * Ends \p stream as far as the stream itself is concerned, which is something only TLS has: a
+    * "close_notify", which tells the peer that the end of the data is the end of the data and not a
+    * connection that was cut. Without it, everything the peer reads after the last response fails
+    * as a truncated stream instead of ending cleanly. Streams that have nothing of their own to end
+    * complete right away, and the FIN that the caller sends afterwards is the whole of it.
+    *
+    * The peer answers a "close_notify" with one of its own, and one that never does must not keep
+    * the session around for good, so the wait for it is bounded: the connection is going away
+    * either way. The timer for that is one of \p backend's.
+    */
    co_return co_await async_teardown(stream, backend_of(executor));
 }
 
@@ -347,15 +372,22 @@ static_assert(SocketStream<TlsStream>);
 // -------------------------------------------------------------------------------------------------
 
 /**
- * The server's TLS context, see asio/net.hpp. corosio prefers our order for ALPN. It has no
- * keylog: a \p keylog_file is ignored, with a warning.
+ * The server's TLS context, from the certificate chain and private key in the PEM files given.
+ * ALPN offers \p protocols, and our order of preference wins over the client's, see
+ * \c server::Config::tls_protocols; throws what server_alpn() does. It has no keylog, as corosio
+ * does not expose its TLS library: a \p keylog_file is ignored, with a warning.
  */
 TlsContext make_server_tls_context(const std::string& certificate_chain,
                                    const std::string& private_key,
                                    std::span<const Protocol> protocols,
                                    const std::string& keylog_file = {});
 
-/// A client's TLS context, see asio/net.hpp, and without a keylog, as the server's.
+/**
+ * A client's TLS context: TLS 1.2 and up, the server's certificate verified against \p ca_file as
+ * \c client::Config::tls_ca_file describes -- or not at all, without \p verify. ALPN offers
+ * "http/1.1", preceded by "h2" if that is what \p protocol asks for. Without a keylog, as the
+ * server's. Throws if the CA certificates cannot be loaded.
+ */
 TlsContext make_client_tls_context(const std::string& ca_file, Protocol protocol,
                                    const std::string& keylog_file = {}, bool verify = true);
 
@@ -375,6 +407,11 @@ inline TcpAcceptor make_acceptor(const Executor& executor)
    return io::make_acceptor(backend_of(executor));
 }
 
+/**
+ * Opens \p acceptor on \p endpoint and starts listening: with SO_REUSEADDR (and SO_REUSEPORT
+ * if \p reuse_port), and on an IPv6 endpoint for IPv6 clients only, or with \p dual_stack for
+ * IPv4 clients, too (if the system allows either). Throws what fails.
+ */
 inline void listen(TcpAcceptor& acceptor, const TcpEndpoint& endpoint, bool reuse_port = false,
                    bool dual_stack = false)
 {
@@ -392,6 +429,7 @@ inline IoTask<TcpSocket> accept(TcpAcceptor& acceptor, const Executor&)
    return acceptor.accept();
 }
 
+/// Accepts the next connection into \p socket: <tt>(error_code)</tt>.
 inline IoTask<> accept(TcpAcceptor& acceptor, TcpSocket& socket)
 {
    auto [ec, accepted] = co_await acceptor.accept();
@@ -400,19 +438,32 @@ inline IoTask<> accept(TcpAcceptor& acceptor, TcpSocket& socket)
    co_return std::tuple{ec};
 }
 
+/// Turns off Nagle's algorithm, without which HTTP/2 is very slow (and the TLS handshake slower).
 void no_delay(TcpSocket& socket);
 
+/// The kernel's send and receive buffer sizes of \p socket, for the log.
 std::pair<int, int> buffer_sizes(TcpSocket& socket);
 
+/// Pins the send and receive buffer of \p socket, in bytes; either zero leaves that one alone.
+/// A size set this way turns the kernel's autotuning off for that direction, which is the point:
+/// it bounds how much a write can hand over before it has to wait for the peer. Not worth an
+/// error -- the caller logs what it got with buffer_sizes() afterwards.
 void set_buffer_sizes(TcpSocket& socket, int send, int receive);
 
+/// Resolves \p host and \p port (a number): <tt>(error_code, endpoints)</tt>.
 inline IoTask<std::vector<TcpEndpoint>> resolve(const IoBackend& backend, std::string host,
                                                 std::string port)
 {
    return backend.resolve(std::move(host), std::move(port));
 }
 
-/// Connects \p socket to the first of \p endpoints that takes it, see asio/net.hpp.
+/**
+ * Connects \p socket to the first of \p endpoints that takes it: <tt>(error_code, endpoint)</tt>.
+ * From \p local, as io::parse_address() has it, and \p port: with either, the socket is bound
+ * before each attempt, to io::bind_address() and \p port, with SO_REUSEADDR for a port. Only the
+ * endpoints of \p local's family are tried -- if none is, this fails with
+ * \c errc::address_family_not_supported. A cancelled attempt is the last one.
+ */
 IoTask<TcpEndpoint> connect(TcpSocket& socket, std::vector<TcpEndpoint> endpoints,
                             std::optional<IpAddress> local = {}, uint16_t port = 0);
 
@@ -427,19 +478,23 @@ inline void set_peer_name(TlsStream& stream, const std::string& host)
    stream.tls().set_hostname(host);
 }
 
+/// The TLS handshake, in the role given: <tt>(error_code)</tt>.
 inline auto handshake(TlsStream& stream, Role role)
 {
    return stream.tls().handshake(role == Role::server ? boost::corosio::tls_role::server
                                                       : boost::corosio::tls_role::client);
 }
 
+/// The protocol ALPN has agreed on, empty for none.
 inline std::string_view alpn(TlsStream& stream) { return stream.tls().alpn_protocol(); }
 
-/// corosio exposes no SSL*, so there is less to tell than with ASIO.
+/// What the TLS connection runs on, for the log. corosio exposes no SSL*, so that is not much.
 std::string tls_info(TlsStream& stream);
 
+/// Whether a read has failed because the TLS connection ended without a "close_notify".
 inline bool is_truncated(const error_code& ec) { return ec == capy::error::stream_truncated; }
 
+/// A UDP socket, not open yet.
 inline UdpSocket make_udp_socket(const IoBackend& backend)
 {
    return backend.make_datagram_socket();
@@ -450,6 +505,7 @@ inline UdpSocket make_udp_socket(const Executor& executor)
    return io::make_udp_socket(backend_of(executor));
 }
 
+/// Opens \p socket for the address family of \p endpoint, non-blocking.
 inline error_code open(UdpSocket& socket, const UdpEndpoint& endpoint)
 {
    return socket.open(endpoint);
@@ -474,6 +530,7 @@ public:
 
    void notify() { waker_.wake(); }
 
+   /// <tt>auto [ec] = co_await signal.wait();</tt>
    IoTask<> wait()
    {
       auto [ec] = co_await waker_.wait();

@@ -3,14 +3,8 @@
 #include "anyhttp/server.hpp"
 #include "anyhttp/utils.hpp"
 
-#if ANYHTTP_COROSIO
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/signal_set.hpp>
-#else
-#include <boost/asio/as_tuple.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/signal_set.hpp>
-#endif
 
 #include <boost/program_options.hpp>
 
@@ -32,13 +26,8 @@ using namespace std::chrono_literals;
 using namespace anyhttp;
 namespace po = boost::program_options;
 
-#if ANYHTTP_COROSIO
 using IoContext = boost::corosio::io_context;
 using SignalSet = boost::corosio::signal_set;
-#else
-using IoContext = boost::asio::io_context;
-using SignalSet = boost::asio::signal_set;
-#endif
 
 namespace
 {
@@ -49,9 +38,7 @@ struct Config
    size_t threads = 1;
    bool independent = false;
    server::Config server{.port = 8080};
-#if ANYHTTP_COROSIO
    boost::corosio::io_context_options context;
-#endif
 };
 
 } // namespace
@@ -109,7 +96,6 @@ static std::expected<Config, int> parse_config(int argc, char* argv[])
    opts("alt-svc-max-age", po::value(&alt_svc_max_age)->default_value(alt_svc_max_age),
         "how long clients may remember the HTTP/3 endpoint advertised as 'Alt-Svc' over HTTP/1.1 "
         "and HTTP/2, in seconds (0 advertises nothing)");
-#if ANYHTTP_COROSIO
    opts(
       "inline-budget",
       po::value(&config.context.inline_budget_max)->default_value(config.context.inline_budget_max),
@@ -121,7 +107,6 @@ static std::expected<Config, int> parse_config(int argc, char* argv[])
       po::value(&config.context.unassisted_budget)->default_value(config.context.unassisted_budget),
       "the inline budget when other handlers are queued (no other thread takes them), in place "
       "of the adaptive one; capped by --inline-budget");
-#endif
 
    po::variables_map vm;
    try
@@ -185,11 +170,7 @@ static std::expected<Config, int> parse_config(int argc, char* argv[])
 static Task<void> stop_on_signal(SignalSet& signals,
                                  std::vector<std::optional<server::Server>>& servers)
 {
-#if ANYHTTP_COROSIO
    auto [ec, signal] = co_await signals.wait();
-#else
-   auto [ec, signal] = co_await signals.async_wait(boost::asio::as_tuple);
-#endif
    if (ec)
       co_return;
 
@@ -261,12 +242,8 @@ int main(int argc, char* argv[])
    {
       for (size_t i = 0; i < num_contexts; ++i)
       {
-#if ANYHTTP_COROSIO
          auto& context = *contexts.emplace_back(
             std::make_unique<IoContext>(config->context, threads_per_context));
-#else
-         auto& context = *contexts.emplace_back(std::make_unique<IoContext>(threads_per_context));
-#endif
          auto& server = servers.emplace_back(std::in_place, context.get_executor(), config->server);
          server->on_request(handle_request);
          if (config->server.port == 0) // the others join the port the first one got

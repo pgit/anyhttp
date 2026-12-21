@@ -1,11 +1,7 @@
 //
-// What the COROSIO port builds on, checked against the pinned capy/corosio
-// (docs/corosio-port-plan.md). Should one of these break after moving a pin, it says which
-// assumption went away. Empty in an ASIO build.
+// What anyhttp builds on, checked against the pinned capy/corosio (docs/corosio-port-plan.md).
+// Should one of these break after moving a pin, it says which assumption went away.
 //
-#include "anyhttp/config.hpp"
-
-#if ANYHTTP_COROSIO
 
 #include <boost/http/error.hpp>
 #include <boost/http/request.hpp>
@@ -51,7 +47,7 @@ namespace http = boost::http;
 //
 // Boost.HTTP's own loops around its parser and serializer -- parser::read() and serializer::sink
 // -- are written for capy's streams, so they run on corosio sockets as they are. anyhttp has loops
-// of its own (h1/io.hpp), to run on either runtime, but these say what Boost.HTTP takes for
+// of its own (h1/io.hpp), to run on any io_backend, but these say what Boost.HTTP takes for
 // granted of a stream. A chunked request and a response with a Content-Length, so that both
 // framings go through both halves.
 //
@@ -125,9 +121,9 @@ TEST(Corosio, HttpParserAndSerializer)
 // -------------------------------------------------------------------------------------------------
 
 //
-// Why each I/O runtime needs error constants of its own: Boost.HTTP's errors are std::error_code,
-// the same in both runtimes, but asio's eof does not become capy's. What docs/end-of-body.rst
-// calls errors::eof at the end of a body is capy::error::eof in COROSIO.
+// Why the runtime layer has error constants of its own: Boost.HTTP's errors are std::error_code,
+// but Asio's eof does not become capy's. What docs/end-of-body.rst calls errors::eof at the end of
+// a body is capy::error::eof.
 //
 TEST(Corosio, ErrorCodeInterop)
 {
@@ -154,7 +150,7 @@ TEST(Corosio, ErrorCodeInterop)
 }
 
 // =================================================================================================
-// The COROSIO half of the runtime layer (corosio/runtime.hpp), without any protocol on top.
+// The runtime layer (corosio/runtime.hpp), without any protocol on top.
 // =================================================================================================
 
 namespace
@@ -437,5 +433,3 @@ TEST(CorosioRuntime, WHEN_peeking_THEN_bytes_are_seen_but_not_taken)
 }
 
 // =================================================================================================
-
-#endif // ANYHTTP_COROSIO

@@ -10,7 +10,7 @@
 
 // =================================================================================================
 
-/// "address:port", with an IPv6 address in square brackets, as with ASIO.
+/// "address:port", with an IPv6 address in square brackets, as Asio has it.
 template <>
 struct std::formatter<boost::corosio::endpoint>
 {

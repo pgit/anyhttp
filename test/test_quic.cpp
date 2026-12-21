@@ -31,16 +31,11 @@ IoTask<std::string> read_all(Reader& reader)
    }
 }
 
-/// \p connection.open_stream(), cancelled after \p timeout the way each runtime cancels: ASIO with
-/// cancel_after() on the operation, COROSIO with a stop request.
+/// \p connection.open_stream(), cancelled after \p timeout with a stop request.
 IoTask<quic::Stream> open_stream_within(quic::Connection& connection,
                                         std::chrono::milliseconds timeout)
 {
-#if ANYHTTP_COROSIO
    co_return co_await stop_after(timeout, connection.open_stream());
-#else
-   co_return co_await connection.async_open_stream(cancel_after(timeout, as_tuple));
-#endif
 }
 
 /// A body of \p size bytes that is not the same all over, so that misplaced bytes show.
@@ -893,61 +888,5 @@ TEST_P(QuicStreams, WHEN_http3_is_on_the_same_port_THEN_both_work)
 }
 
 // =================================================================================================
-
-#if ANYHTTP_ASIO
-
-//
-// The completion token spelling, which only ASIO has.
-//
-TEST_P(QuicStreams, WHEN_using_completion_tokens_THEN_the_same_works)
-{
-   serverConnection = [](quic::Connection connection) -> Task<void> {
-      auto [ec, stream] = co_await connection.async_accept_stream(as_tuple(use_awaitable));
-      EXPECT_FALSE(ec) << ec.message();
-      auto [read_ec, body] = co_await read_all(stream);
-      co_await stream.async_write_eof(boost::asio::buffer(body), use_awaitable);
-      std::ignore = co_await connection.async_accept_stream(as_tuple(use_awaitable));
-   };
-
-   run([&]() -> Task<void> {
-      auto connection = co_await quic::async_connect(context.get_executor(), "127.0.0.2", port(),
-                                                     client_config(), use_awaitable);
-      auto stream = co_await connection.async_open_stream(use_awaitable);
-      co_await stream.async_write_eof(boost::asio::buffer("token", 5), use_awaitable);
-      auto [read_ec, body] = co_await read_all(stream);
-      EXPECT_EQ(body, "token");
-   }());
-}
-
-//
-// An accept that nothing arrives for ends with cancel_after(), and the connection goes on
-// accepting: the stream the client opens later is not lost.
-//
-TEST_P(QuicStreams, WHEN_accept_stream_takes_cancel_after_THEN_it_can_be_cancelled)
-{
-   serverConnection = [](quic::Connection connection) -> Task<void> {
-      auto [ec, none] = co_await connection.async_accept_stream(cancel_after(100ms, as_tuple));
-      EXPECT_EQ(ec, errc::operation_canceled);
-
-      auto [accept_ec, stream] =
-         co_await connection.async_accept_stream(cancel_after(10s, as_tuple));
-      EXPECT_FALSE(accept_ec) << accept_ec.message();
-      auto [read_ec, body] = co_await read_all(stream);
-      co_await stream.async_write_eof(boost::asio::buffer(body), use_awaitable);
-      std::ignore = co_await connection.async_accept_stream(as_tuple(use_awaitable));
-   };
-
-   run([&]() -> Task<void> {
-      auto connection = co_await quic::async_connect(context.get_executor(), "127.0.0.2", port(),
-                                                     client_config(), use_awaitable);
-      co_await delay(200ms); // the server's first accept has given up by now
-      auto [ec, stream] = co_await connection.open_stream();
-      co_await stream.async_write_eof(boost::asio::buffer("late", 4), use_awaitable);
-      auto [read_ec, body] = co_await read_all(stream);
-      EXPECT_EQ(body, "late");
-   }());
-}
-
-#endif
 
 // =================================================================================================

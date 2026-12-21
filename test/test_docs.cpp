@@ -123,50 +123,11 @@ TEST_P(Guide, Shutdown)
    };
 }
 
-#if ANYHTTP_ASIO
-TEST_P(Guide, Tokens)
-{
-   requestHandler = [](server::Request, server::Response response) -> Task<void> {
-      co_await snippets::respond_with(std::move(response), "tokens");
-   };
-   clientSession = [this](Session session) -> Task<void> {
-      const auto thrown = co_await snippets::token_exception(session, url);
-      EXPECT_EQ(thrown, "tokens");
-      const auto reported = co_await snippets::token_tuple(session, url);
-      EXPECT_EQ(reported, "tokens");
-   };
-}
-
-TEST_P(Guide, CancelAfter)
-{
-   requestHandler = [](server::Request, server::Response response) -> Task<void> {
-      std::ignore = co_await delay(200ms);
-      co_await snippets::respond_with(std::move(response), "too late");
-   };
-   clientSession = [this](Session session) -> Task<void> {
-      auto [ec, request] = co_await session.submit(url);
-      EXPECT_FALSE(ec);
-      std::ignore = co_await request.write_eof();
-      const auto answered = co_await snippets::response_within(request, 50ms);
-      EXPECT_FALSE(answered);
-   };
-}
-#endif
-
 // -------------------------------------------------------------------------------------------------
 
 TEST(GuideRunning, Stop) { snippets::run_for_a_while({.listen_address = "127.0.0.2", .port = 0}); }
 
 TEST(GuideRunning, Join) { snippets::run_and_join({.listen_address = "127.0.0.2", .port = 0}); }
-
-// not on COROSIO: docs/corosio-port-plan.md, step 8, has why this is for the threaded TSAN tree
-// only
-#if !ANYHTTP_COROSIO
-TEST(GuideRunning, Threads)
-{
-   snippets::run_on_threads({.listen_address = "127.0.0.2", .port = 0}, 4);
-}
-#endif
 
 // -------------------------------------------------------------------------------------------------
 

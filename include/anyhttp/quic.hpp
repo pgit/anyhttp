@@ -22,12 +22,6 @@
 #include "reader.hpp"
 #include "writer.hpp"
 
-#if ANYHTTP_ASIO
-#include <boost/asio/associated_executor.hpp>
-#include <boost/asio/async_result.hpp>
-#include <boost/asio/bind_executor.hpp>
-#endif
-
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -247,36 +241,6 @@ public:
    /// connection.
    UdpEndpoint remote_endpoint() const;
 
-#if ANYHTTP_ASIO
-   /**
-    * Opens a bidirectional stream, waiting until the peer allows another one. The peer learns of
-    * the stream with the first thing written.
-    *
-    * The peer limits how many streams may be open at once, and allows another one as one of
-    * them closes: once it is over in both directions, at both ends, which is a round trip after
-    * this side is done with it. Until then, this waits, the way a write waits for the peer's flow
-    * control window. Opens that wait are served in the order they started.
-    *
-    * Fails with \c errors::canceled when cancelled, and with \c errors::connection_aborted once
-    * the connection is over, also while waiting. A caller that waits here holding the stream that
-    * would have to close first waits until then: use \c try_open_stream() to open only if the
-    * peer allows it right away.
-    *
-    * \param token The completion token, for a handler of the signature \c OpenStream.
-    * \return What \p token makes of the operation.
-    */
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(OpenStream) CompletionToken = DefaultCompletionToken>
-   auto async_open_stream(CompletionToken&& token = CompletionToken())
-   {
-      return boost::asio::async_initiate<CompletionToken, OpenStream>(
-         boost::asio::bind_executor(boost::asio::get_associated_executor(token, get_executor()),
-                                    [this](OpenStreamHandler handler) { //
-                                       async_open_stream_any(std::move(handler));
-                                    }),
-         token);
-   }
-#endif
-
    /// \c async_open_stream() as a coroutine: <tt>auto [ec, stream] = co_await
    /// connection.open_stream();</tt>
    /// \return The error and the stream.
@@ -291,23 +255,6 @@ public:
     * \return The error and the stream.
     */
    results<Stream> try_open_stream();
-
-#if ANYHTTP_ASIO
-   /// Waits for the next stream the peer opens. Fails with \c errors::connection_aborted once the
-   /// connection is over.
-   /// \param token The completion token, for a handler of the signature \c AcceptStream.
-   /// \return What \p token makes of the operation.
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(AcceptStream) CompletionToken = DefaultCompletionToken>
-   auto async_accept_stream(CompletionToken&& token = CompletionToken())
-   {
-      return boost::asio::async_initiate<CompletionToken, AcceptStream>(
-         boost::asio::bind_executor(boost::asio::get_associated_executor(token, get_executor()),
-                                    [this](AcceptStreamHandler handler) { //
-                                       async_accept_stream_any(std::move(handler));
-                                    }),
-         token);
-   }
-#endif
 
    /// \c async_accept_stream() as a coroutine: <tt>auto [ec, stream] = co_await
    /// connection.accept_stream();</tt>
@@ -375,7 +322,6 @@ IoTask<Connection> connect(Executor executor, std::string host, std::string port
 IoTask<Connection> connect(Executor executor, std::vector<TcpEndpoint> endpoints, std::string host,
                            Config config);
 
-#if ANYHTTP_COROSIO
 /// \c connect() on the event loop of \p backend, which makes the sockets and timers. Those that
 /// take an executor are on corosio's.
 /// \param backend What the connection runs on.
@@ -394,37 +340,6 @@ IoTask<Connection> connect(bound_io_backend backend, std::string host, std::stri
 /// \return The error and the connection.
 IoTask<Connection> connect(bound_io_backend backend, std::vector<TcpEndpoint> endpoints,
                            std::string host, Config config);
-#endif
-
-#if ANYHTTP_ASIO
-/// \cond internal
-void async_connect_any(Executor executor, std::string host, std::string port, Config config,
-                       ConnectHandler&& handler);
-/// \endcond
-
-/// \c connect() with a completion token.
-/// \param executor What the connection runs on.
-/// \param host The name or address of the server.
-/// \param port The port of the server.
-/// \param config The protocol, and how to speak it.
-/// \param token The completion token, for a handler of the signature \c Connect.
-/// \return What \p token makes of the operation.
-template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Connect) CompletionToken = DefaultCompletionToken>
-auto async_connect(Executor executor, std::string host, std::string port, Config config,
-                   CompletionToken&& token = CompletionToken())
-{
-   auto handler_executor = boost::asio::get_associated_executor(token, executor);
-   return boost::asio::async_initiate<CompletionToken, Connect>(
-      boost::asio::bind_executor(
-         handler_executor,
-         [executor = std::move(executor), host = std::move(host), port = std::move(port),
-          config = std::move(config)](ConnectHandler handler) mutable {
-            async_connect_any(std::move(executor), std::move(host), std::move(port),
-                              std::move(config), std::move(handler));
-         }),
-      token);
-}
-#endif
 
 // =================================================================================================
 

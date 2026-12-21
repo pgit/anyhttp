@@ -185,7 +185,7 @@ public:
       // Everything that can be answered without touching the connection, each case with the error
       // code the Reader contract prescribes for it (see common.hpp): a zero-length read is not a
       // read and reports nothing, wherever the body stands; a message that has been read keeps
-      // reporting the end of the body, ASIO-style, session or no session; and a read past a
+      // reporting the end of the body, Asio-style, session or no session; and a read past a
       // detached, unfinished one is a truncation the caller must hear about.
       //
       if (body_buffer.size() == 0)
@@ -516,7 +516,7 @@ public:
    //
    // A response that could not be written leaves the connection unusable, so the session must not
    // go on to whatever the client has pipelined behind this request. With a reset connection, the
-   // next writes would not even fail: after a couple of failed sends, ASIO's epoll reactor waits
+   // next writes would not even fail: after a couple of failed sends, Asio's epoll reactor waits
    // for the socket to become writable, which a dead socket signals only once.
    //
    void write_failed() override { session->closed_ = true; }

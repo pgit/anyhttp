@@ -40,7 +40,7 @@ void Writer::content_length(std::optional<size_t> content_length)
 static IoTask<size_t> no_writer() { co_return std::tuple{errors::bad_descriptor, size_t{0}}; }
 
 //
-// The API speaks the runtime's buffers, the backends Asio's, which are the same type on ASIO.
+// The API speaks capy's buffers, the backends Asio's.
 //
 IoTask<size_t> Writer::write(ConstBuffer buffer)
 {
@@ -53,16 +53,6 @@ IoTask<size_t> Writer::write_eof(ConstBuffer buffer)
    return impl_ ? impl_->write(boost::asio::const_buffer(buffer.data(), buffer.size()), true)
                 : no_writer();
 }
-
-#if ANYHTTP_ASIO
-void Writer::async_write_any(WriteHandler&& handler, ConstBuffer buffer, bool eof)
-{
-   if (impl_)
-      impl_->async_write(std::move(handler), buffer, eof);
-   else
-      std::move(handler)(errors::bad_descriptor, size_t{0});
-}
-#endif
 
 // =================================================================================================
 

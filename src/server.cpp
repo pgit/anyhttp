@@ -68,14 +68,6 @@ IoTask<> Response::submit(unsigned int status_code, Fields headers)
    return pimpl().submit(status_code, std::move(headers));
 }
 
-#if ANYHTTP_ASIO
-void Response::async_submit_any(StatusHandler&& handler, unsigned int status_code,
-                                const Fields& headers)
-{
-   pimpl().async_submit(std::move(handler), status_code, headers);
-}
-#endif
-
 // =================================================================================================
 
 Server::Server(Executor executor, Config config)
@@ -84,13 +76,11 @@ Server::Server(Executor executor, Config config)
    impl->start();
 }
 
-#if ANYHTTP_COROSIO
 Server::Server(bound_io_backend backend, Config config)
    : impl(std::make_unique<Server::Impl>(std::move(backend), std::move(config)))
 {
    impl->start();
 }
-#endif
 
 Server::Server(Server&& other) noexcept = default;
 Server& Server::operator=(Server&& other) noexcept

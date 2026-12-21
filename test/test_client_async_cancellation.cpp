@@ -1,8 +1,6 @@
 #include "test_fixtures.hpp"
 
-#if ANYHTTP_COROSIO
 #include <boost/capy/ex/run.hpp>
-#endif
 
 #include <array>
 #include <print>
@@ -183,24 +181,12 @@ TEST_P(ClientAsyncCancellation, PerOperationCancellation)
       auto response = check(co_await request.get_response());
 
       std::array<uint8_t, 1024> buffer;
-#if ANYHTTP_COROSIO
       // a stop request, which is all that capy has
       std::stop_source stop;
       Timer timer(context.get_executor());
       timer.arm(110ms, [&stop] { stop.request_stop(); });
       auto [ec, n] =
          co_await boost::capy::run(stop.get_token())(response.read_some(make_buffer(buffer)));
-#else
-      boost::asio::cancellation_signal cancel;
-      boost::asio::steady_timer timer(co_await boost::asio::this_coro::executor, 110ms);
-      timer.async_wait([&cancel](const boost::system::error_code&) { //
-         cancel.emit(boost::asio::cancellation_type::terminal);
-      });
-
-      auto token = boost::asio::bind_cancellation_slot(cancel.slot(), as_tuple);
-      auto [ec, n] =
-         co_await response.async_read_some(boost::asio::buffer(buffer), std::move(token));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
    };
 }
@@ -210,18 +196,10 @@ TEST_P(ClientAsyncCancellation, CancelAfter)
    clientSession = [this](Session session) -> Task<void> {
       auto request =
          check(co_await session.submit(url.set_path("echo").set_params({{"delay", "1000"}}), {}));
-#if ANYHTTP_COROSIO
       auto [ec, response] = co_await stop_after(250ms, request.get_response());
-#else
-      auto [ec, response] = co_await request.async_get_response(cancel_after(250ms, as_tuple));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
 
-#if ANYHTTP_COROSIO
       std::tie(ec, response) = co_await stop_after(0ms, request.get_response());
-#else
-      std::tie(ec, response) = co_await request.async_get_response(cancel_after(0ms, as_tuple));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
 
       std::tie(ec, response) = co_await request.get_response();
@@ -245,12 +223,7 @@ TEST_P(ClientAsyncCancellation, WHEN_client_read_some_with_cancel_after_THEN_can
       auto response = check(co_await request.get_response());
 
       std::array<uint8_t, 1024> buffer;
-#if ANYHTTP_COROSIO
       auto [ec, n] = co_await stop_after(100ms, response.read_some(make_buffer(buffer)));
-#else
-      auto [ec, n] = co_await response.async_read_some(boost::asio::buffer(buffer),
-                                                       cancel_after(100ms, as_tuple));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
       EXPECT_EQ(n, 0u);
    };
@@ -264,12 +237,7 @@ TEST_P(ClientAsyncCancellation, WHEN_server_read_some_with_cancel_after_THEN_can
 {
    requestHandler = [](server::Request request, server::Response response) -> Task<void> {
       std::array<uint8_t, 1024> buffer;
-#if ANYHTTP_COROSIO
       auto [ec, n] = co_await stop_after(100ms, request.read_some(make_buffer(buffer)));
-#else
-      auto [ec, n] = co_await request.async_read_some(boost::asio::buffer(buffer),
-                                                      cancel_after(100ms, as_tuple));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
       EXPECT_EQ(n, 0u);
       check(co_await response.submit(200, {}));
@@ -296,12 +264,7 @@ TEST_P(ClientAsyncCancellation, WHEN_read_some_completes_before_cancel_after_THE
       check(co_await request.write_eof(make_buffer(msg)));
 
       std::array<char, 1024> buffer;
-#if ANYHTTP_COROSIO
       auto [ec, n] = co_await stop_after(10s, response.read_some(make_buffer(buffer)));
-#else
-      auto [ec, n] = co_await response.async_read_some(boost::asio::buffer(buffer),
-                                                       cancel_after(10s, as_tuple));
-#endif
       EXPECT_FALSE(ec);
       EXPECT_EQ(std::string_view(buffer.data(), n), msg.substr(0, n));
       EXPECT_GT(n, 0u);
@@ -352,12 +315,7 @@ TEST_P(SmallSocketBuffers, WHEN_client_write_with_cancel_after_THEN_cancelled)
       auto response = check(co_await request.get_response());
 
       const std::vector<uint8_t> body(8_m, 'x');
-#if ANYHTTP_COROSIO
       auto [ec, written] = co_await stop_after(100ms, request.write(make_buffer(body)));
-#else
-      auto [ec, written] =
-         co_await request.async_write(boost::asio::buffer(body), cancel_after(100ms, as_tuple));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
    };
 }
@@ -462,45 +420,6 @@ TEST_P(ClientAsyncCancellation, DISABLED_SpawnAndForget)
 // operation tells.
 //
 
-#if ANYHTTP_ASIO
-//
-// Only the terminal kind of cancellation counts. A request for partial or total alone promises a
-// state that is not always there to keep, so it is ignored, as Asio asks of an operation that does
-// not support it.
-//
-TEST_P(ClientAsyncCancellation, WHEN_only_partial_or_total_is_requested_THEN_read_some_ignores_it)
-{
-   clientSession = [this](Session session) -> Task<void> {
-      auto request = check(co_await session.submit(url.set_path("echo"), {}));
-      auto response = check(co_await request.get_response());
-
-      std::array<uint8_t, 1024> buffer;
-      std::optional<std::tuple<error_code, size_t>> result;
-      boost::asio::cancellation_signal cancel;
-      response.async_read_some(
-         boost::asio::buffer(buffer),
-         boost::asio::bind_cancellation_slot(cancel.slot(), [&result](error_code ec, size_t n) { //
-            result.emplace(ec, n);
-         }));
-
-      cancel.emit(boost::asio::cancellation_type::partial | boost::asio::cancellation_type::total);
-      co_await sleep(50ms);
-      EXPECT_FALSE(result) << "completed with " << std::get<0>(*result).message();
-
-      cancel.emit(boost::asio::cancellation_type::terminal);
-      for (int i = 0; !result && i < 1000; ++i)
-         co_await sleep(1ms);
-      if (!result)
-      {
-         ADD_FAILURE() << "terminal cancellation did not complete the read";
-         co_return;
-      }
-      EXPECT_EQ(std::get<0>(*result), errc::operation_canceled);
-      EXPECT_EQ(std::get<1>(*result), 0u);
-   };
-}
-#endif
-
 //
 // A cancelled read leaves the body where it was: what arrives afterwards is read as usual.
 //
@@ -511,12 +430,7 @@ TEST_P(ClientAsyncCancellation, WHEN_read_some_is_cancelled_THEN_the_body_can_st
       auto response = check(co_await request.get_response());
 
       std::array<uint8_t, 1024> buffer;
-#if ANYHTTP_COROSIO
       auto [ec, n] = co_await stop_after(50ms, response.read_some(make_buffer(buffer)));
-#else
-      auto [ec, n] = co_await response.async_read_some(boost::asio::buffer(buffer),
-                                                       cancel_after(50ms, as_tuple));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
       EXPECT_EQ(n, 0u);
 
@@ -574,18 +488,10 @@ protected:
 
          error_code ec;
          size_t n = 0;
-#if ANYHTTP_COROSIO
          if (eof)
             std::tie(ec, n) = co_await stop_after(100ms, request.write_eof(buffer));
          else
             std::tie(ec, n) = co_await stop_after(100ms, request.write(buffer));
-#else
-         if (eof)
-            std::tie(ec, n) =
-               co_await request.async_write_eof(buffer, cancel_after(100ms, as_tuple));
-         else
-            std::tie(ec, n) = co_await request.async_write(buffer, cancel_after(100ms, as_tuple));
-#endif
          EXPECT_EQ(ec, errc::operation_canceled);
          EXPECT_GT(n, 0u);
          EXPECT_LT(n, buffer.size());

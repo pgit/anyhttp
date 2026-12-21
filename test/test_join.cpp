@@ -22,13 +22,7 @@ namespace
 /// Awaits \p task with a stop requested after \p timeout, which reaches the task, not the caller.
 Task<void> stopped_after(std::chrono::milliseconds timeout, Task<void> task)
 {
-#if ANYHTTP_ASIO
-   auto executor = co_await boost::asio::this_coro::executor;
-   co_await boost::asio::co_spawn(executor, std::move(task),
-                                  boost::asio::cancel_after(timeout, boost::asio::use_awaitable));
-#else
    co_await stop_after(timeout, std::move(task));
-#endif
 }
 
 /// Waits until \p condition holds.

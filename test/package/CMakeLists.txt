@@ -25,7 +25,7 @@ if (ANYHTTP_EMBED)
     endforeach()
 else()
     find_package(anyhttp 0.0 REQUIRED)
-    message(STATUS "anyhttp ${anyhttp_VERSION}: ${anyhttp_API}, ${anyhttp_TLS_LIBRARY}, "
+    message(STATUS "anyhttp ${anyhttp_VERSION}: ${anyhttp_TLS_LIBRARY}, "
                    "${anyhttp_H2_LIBRARY} in ${anyhttp_DIR}")
 
     #

@@ -124,19 +124,24 @@ find_package(Threads REQUIRED)
 # --------------------------------------------------------------------------------------------------
 
 #
-# TLS: AWS-LC (default) or OpenSSL, selected with TLS_LIBRARY.
+# TLS: OpenSSL, selected with TLS_LIBRARY.
+#
+# OpenSSL needs to be 3.5 or later, for the QUIC TLS API that ngtcp2_crypto_ossl builds on.
 #
 # AWS-LC is API compatible with BoringSSL, which is what ngtcp2 calls it; the devcontainer builds it
 # into /opt/boringssl, deliberately away from the system OpenSSL. It only comes as static libraries.
-# OpenSSL needs to be 3.5 or later, for the QUIC TLS API that ngtcp2_crypto_ossl builds on.
+# It does not build for now: corosio's openssl_stream, which is anyhttp's TLS, uses the zero-copy
+# BIO pair API (BIO_nwrite0), which AWS-LC lacks.
 #
 # Everything in the process has to use the very same TLS library: Boost.Asio's SSL streams,
 # ngtcp2's crypto backend and our own code. Linking the other one on top would silently mix up two
 # libraries exporting the same symbols. The code selects its variant from the headers it sees.
 #
-set(TLS_LIBRARY AWS-LC CACHE STRING "TLS library: AWS-LC or OpenSSL")
+set(TLS_LIBRARY OpenSSL CACHE STRING "TLS library: OpenSSL (AWS-LC does not build for now)")
 set_property(CACHE TLS_LIBRARY PROPERTY STRINGS AWS-LC OpenSSL)
 if (TLS_LIBRARY STREQUAL "AWS-LC")
+    message(FATAL_ERROR "TLS_LIBRARY=AWS-LC does not build: corosio's openssl_stream needs "
+                        "BIO_nwrite0, which AWS-LC lacks")
     set(BORINGSSL_ROOT /opt/boringssl CACHE PATH "Installation prefix of BoringSSL / AWS-LC")
     list(PREPEND CMAKE_PREFIX_PATH ${BORINGSSL_ROOT}) # ssl-config.cmake finds 'crypto' through it
     find_package(ssl CONFIG REQUIRED)
@@ -155,32 +160,10 @@ endif()
 # --------------------------------------------------------------------------------------------------
 
 #
-# The I/O runtime, one per build tree: ASIO (completion tokens, on Boost.Asio) or COROSIO
-# (coroutines only, on capy/corosio). The code tests ANYHTTP_ASIO or ANYHTTP_COROSIO, exactly one of
-# which is 1, from the generated anyhttp/config.hpp. See docs/corosio-port-plan.md.
-#
-set(ANYHTTP_API ASIO CACHE STRING "I/O runtime: ASIO or COROSIO")
-set_property(CACHE ANYHTTP_API PROPERTY STRINGS ASIO COROSIO)
-if (ANYHTTP_API STREQUAL "ASIO")
-    set(ANYHTTP_ASIO 1)
-    set(ANYHTTP_COROSIO 0)
-elseif (ANYHTTP_API STREQUAL "COROSIO")
-    set(ANYHTTP_ASIO 0)
-    set(ANYHTTP_COROSIO 1)
-
-    # corosio's openssl_stream uses the zero-copy BIO pair API (BIO_nwrite0), which AWS-LC lacks
-    if (NOT TLS_LIBRARY STREQUAL "OpenSSL")
-        message(FATAL_ERROR "ANYHTTP_API=COROSIO needs TLS_LIBRARY=OpenSSL: "
-                            "corosio's openssl_stream does not build against AWS-LC")
-    endif()
-else()
-    message(FATAL_ERROR "ANYHTTP_API must be ASIO or COROSIO, not '${ANYHTTP_API}'")
-endif()
-
-#
-# capy, Boost.HTTP (cppalliance/http) and, for COROSIO, corosio. Every tree needs the first two:
-# HTTP/1.1 is Boost.HTTP's parser and serializer, and those are written in terms of capy's buffers
-# and errors, whatever the runtime. See cmake/http.cmake.
+# capy, corosio and Boost.HTTP (cppalliance/http): anyhttp runs on capy's coroutines and corosio's
+# event loop, or on any other that an io_backend brings (Asio's, see include/anyhttp/ext/asio/).
+# HTTP/1.1 is Boost.HTTP's parser and serializer, which are written in terms of capy's buffers and
+# errors. See cmake/http.cmake.
 #
 # Pinned: all three are pre-release and change their API on 'develop' without notice. Moving a pin
 # is a commit of its own, and Boost.HTTP's has to build against capy's.
@@ -195,22 +178,14 @@ FetchContent_Declare(capy
     GIT_TAG 41298876bbe8f520ede7f9f7170ff239a92d8b72
     EXCLUDE_FROM_ALL)
 include(cmake/http.cmake)
-if (ANYHTTP_COROSIO)
-    FetchContent_Declare(corosio
-        GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-        GIT_TAG c54007a0e6f075d73bdd65772ffe2b9aba614ff4
-        EXCLUDE_FROM_ALL)
-    FetchContent_MakeAvailable(capy http corosio)
-    message(STATUS "Using I/O runtime: COROSIO (capy/corosio)")
-else()
-    FetchContent_MakeAvailable(capy http)
-    message(STATUS "Using I/O runtime: ASIO")
-endif()
+FetchContent_Declare(corosio
+    GIT_REPOSITORY https://github.com/cppalliance/corosio.git
+    GIT_TAG c54007a0e6f075d73bdd65772ffe2b9aba614ff4
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(capy http corosio)
 anyhttp_add_http()
 anyhttp_skip_compile_commands("${capy_SOURCE_DIR}")
-if (ANYHTTP_COROSIO)
-    anyhttp_skip_compile_commands("${corosio_SOURCE_DIR}")
-endif()
+anyhttp_skip_compile_commands("${corosio_SOURCE_DIR}")
 if (PROJECT_IS_TOP_LEVEL)
     set_target_properties(anyhttp_http PROPERTIES EXPORT_COMPILE_COMMANDS OFF) # Boost.HTTP's sources
 endif()

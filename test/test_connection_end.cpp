@@ -7,10 +7,6 @@
 #include <boost/http/response_parser.hpp>
 #include <boost/http/serializer.hpp>
 
-#if ANYHTTP_ASIO
-#include <boost/asio/ssl/host_name_verification.hpp>
-#endif
-
 #include <nghttp2/nghttp2.h>
 
 #include <array>
@@ -46,7 +42,7 @@ namespace h1 = anyhttp::h1;
 // the shutdown, OpenSSL drops the data.
 //
 // What ends the stream is the server's FIN in cleartext, and its close_notify over TLS, where the
-// FIN is looked for in the socket beneath. Never in the same place twice: an ASIO socket that has
+// FIN is looked for in the socket beneath. Never in the same place twice: an Asio socket that has
 // reported the end of the stream once completes the next read only on the next epoll event, which
 // may never come.
 //
@@ -178,14 +174,7 @@ private:
 /// The socket beneath \p stream, which shows the FIN or the RST that TLS hides.
 inline TcpSocket& socket_of(TcpSocket& socket) { return socket; }
 
-inline TcpSocket& socket_of(TlsStream& stream)
-{
-#if ANYHTTP_COROSIO
-   return stream.socket();
-#else
-   return stream.next_layer();
-#endif
-}
+inline TcpSocket& socket_of(TlsStream& stream) { return stream.socket(); }
 
 // -------------------------------------------------------------------------------------------------
 
@@ -316,18 +305,14 @@ protected:
    {
       Timer timer(context.get_executor());
       timer.arm(timeout, [&stream] { io::cancel(stream); });
-#if ANYHTTP_COROSIO
       auto [ec] = co_await stream.tls().shutdown();
-#else
-      auto [ec] = co_await stream.async_shutdown(boost::asio::as_tuple);
-#endif
       timer.cancel();
       co_return ec;
    }
 
    /**
     * Reads from \p stream, giving up after a while: a server that does not end the connection, or
-    * an ASIO socket read once more after its end (see above), must fail a test, not hang it.
+    * an Asio socket read once more after its end (see above), must fail a test, not hang it.
     */
    template <typename S>
    IoTask<size_t> read_some(S& stream, boost::asio::mutable_buffer buffer)
@@ -479,17 +464,12 @@ protected:
    Task<TlsStream> connect() override
    {
       auto stream = io::make_tls_stream(co_await connect_tcp(), tls_);
-#if ANYHTTP_COROSIO
       stream.tls().set_hostname("127.0.0.2");
-#else
-      stream.set_verify_callback(boost::asio::ssl::host_name_verification("127.0.0.2"));
-#endif
       check(co_await io::handshake(stream, Role::client));
       EXPECT_EQ(io::alpn(stream), h2() ? "h2" : "http/1.1");
       co_return stream;
    }
 
-#if ANYHTTP_COROSIO
    static TlsContext make_context(Protocol protocol)
    {
       boost::corosio::tls_context context;
@@ -505,20 +485,6 @@ protected:
       if (ec)
          throw_error(ec);
    }
-#else
-   static TlsContext make_context(Protocol protocol)
-   {
-      boost::asio::ssl::context context{boost::asio::ssl::context::tlsv13};
-      context.load_verify_file("pki/out/root.pem");
-      context.set_verify_mode(boost::asio::ssl::verify_peer);
-      const std::string_view alpn = protocol == Protocol::h2 ? "\x02h2" : "\x08http/1.1";
-      EXPECT_EQ(SSL_CTX_set_alpn_protos(context.native_handle(),
-                                        reinterpret_cast<const unsigned char*>(alpn.data()),
-                                        alpn.size()),
-                0); // sic: 0 is success here
-      return context;
-   }
-#endif
 
    TlsContext tls_ = make_context(GetParam());
 };
