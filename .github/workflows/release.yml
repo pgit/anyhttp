@@ -18,12 +18,10 @@ env:
 
 jobs:
   #
-  # Both I/O runtimes in all three flavors, on OpenSSL: COROSIO needs it (corosio's openssl_stream
-  # uses a zero-copy BIO API that AWS-LC lacks), so it is the baseline rather than the default
-  # AWS-LC. The legs after the product each isolate one variable the product holds fixed -- the
-  # standard library, the TLS library -- so that a red job names its own cause. COROSIO TSAN is
-  # the single-threaded one: -DMULTITHREADED is not covered here at all, so run
-  # build-corosio-tsan/ locally.
+  # The three flavors on corosio's event loop, and a leg each that changes one thing they hold
+  # fixed, so that a red job names its own cause: GCC and libstdc++ instead of clang and libc++,
+  # and Asio's event loop instead of corosio's. TSAN on corosio's loop is the single-threaded one;
+  # the one on Asio's loop runs on all cores.
   #
   # The runner image is pinned rather than ubuntu-latest: everything else about the build is
   # pinned too, down to the container, and the host is what is left to change under us -- the
@@ -31,7 +29,7 @@ jobs:
   # code (see the container options below). Bump it deliberately.
   #
   build:
-    name: ${{ matrix.api }} ${{ matrix.flavor }}
+    name: ${{ matrix.flavor }}
     runs-on: &runs_on ubuntu-26.04
     # A leg takes about 10 minutes. A test that hangs would hold the runner for GitHub's 6 hours.
     timeout-minutes: 30
@@ -49,10 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [ASIO, COROSIO]
-        flavor: [RelWithDebInfo, ASAN, TSAN]
         include:
-          # Flags per flavor, merged into the leg of each I/O runtime.
           - flavor: RelWithDebInfo
             cmake: -DCMAKE_BUILD_TYPE=RelWithDebInfo
           - flavor: ASAN
@@ -61,30 +56,17 @@ jobs:
           - flavor: TSAN
             cmake: -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
             opts: TSAN_OPTIONS=report_signal_unsafe=0
-          # Legs of their own: GCC and libstdc++ for both runtimes, and the other TLS library.
-          - api: ASIO
-            flavor: GCC
+          - flavor: GCC
             cc: gcc
             cxx: g++
             cmake: -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          - api: COROSIO
-            flavor: GCC
-            cc: gcc
-            cxx: g++
-            cmake: -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          - api: ASIO
-            flavor: AWS-LC
-            tls: AWS-LC
-            cmake: -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          # COROSIO's library with the tests on Asio's event loop, through the backend for Asio
+          # The tests on Asio's event loop, through the backend for Asio
           # (include/anyhttp/ext/asio/io_backend.hpp): once as it is, once on all cores with a strand
           # of Asio's per connection.
-          - api: COROSIO
-            flavor: Asio loop, ASAN
+          - flavor: Asio loop, ASAN
             cmake: -DCMAKE_BUILD_TYPE=Debug -DANYHTTP_TEST_ASIO_LOOP=ON -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
             opts: ASAN_OPTIONS=detect_leaks=1
-          - api: COROSIO
-            flavor: Asio loop, TSAN, multithreaded
+          - flavor: Asio loop, TSAN, multithreaded
             cmake: -DCMAKE_BUILD_TYPE=Debug -DANYHTTP_TEST_ASIO_LOOP=ON -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -DMULTITHREADED" -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
             opts: TSAN_OPTIONS=report_signal_unsafe=0
 
@@ -95,40 +77,28 @@ jobs:
 
       - name: Configure CMake
         run: >
-          cmake -S . -B build -G Ninja
-          -DANYHTTP_API=${{ matrix.api }}
-          -DTLS_LIBRARY=${{ matrix.tls || 'OpenSSL' }}
-          ${{ matrix.cmake }}
+          cmake -S . -B build -G Ninja ${{ matrix.cmake }}
 
       - &build
         name: Build
         run: cmake --build build --parallel
 
       - name: Check that OpenSSL is linked
-        if: matrix.tls != 'AWS-LC'
         run: |
           ldd build/test/test_all | tee ldd.txt
           grep -q 'libssl\.so\.3' ldd.txt && grep -q 'libngtcp2_crypto_ossl' ldd.txt
-
-      # A shared OpenSSL would interpose the executable's statically linked AWS-LC symbols.
-      - name: Check that no shared OpenSSL is linked
-        if: matrix.tls == 'AWS-LC'
-        run: |
-          ldd build/test/test_all | tee ldd.txt
-          ! grep -qE 'lib(ssl|crypto)\.so\.3' ldd.txt
 
       # The watchdog shows what a test that hangs is doing, and fails the step after 10 minutes.
       - name: Run tests
         run: env ${{ matrix.opts }} scripts/watchdog.sh 600 build/test/test_all
 
       # Every test of a client once more, over TLS. External tools bring their own clients, so they
-      # would only repeat themselves. On COROSIO, an HTTP/1.1 response can not be read over TLS once
-      # a write has failed, which is what the tests left out there do: see step 8 of
-      # docs/corosio-port-plan.md.
+      # would only repeat themselves. An HTTP/1.1 response can not be read over TLS once a write has
+      # failed, which is what the tests left out do: see step 8 of docs/corosio-port-plan.md.
       - name: Run tests over TLS
         run: >
           env ${{ matrix.opts }} ANYHTTP_TEST_SCHEME=https scripts/watchdog.sh 600 build/test/test_all
-          --gtest_filter=-External*${{ matrix.api == 'COROSIO' && ':ClientAsync/ClientAsync.WHEN_post_to_unknown_path_THEN_error_404/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Cancellation/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationContentLength/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationRange/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Backpressure/HTTP11' || '' }}
+          --gtest_filter=-External*:ClientAsync/ClientAsync.WHEN_post_to_unknown_path_THEN_error_404/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Cancellation/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationContentLength/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationRange/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Backpressure/HTTP11
 
   #
   # anyhttp from the outside: installed and relocated, and as a FetchContent subproject. None of the
