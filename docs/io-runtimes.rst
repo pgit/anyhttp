@@ -104,7 +104,8 @@ the library that a program of Asio's includes Asio through.
    for an error.
 
 ``-DANYHTTP_TEST_ASIO_LOOP=ON`` (the preset ``build-on-asio``) runs every test on an io_context of
-Asio's, and CI does that with ASAN, and with TSAN on all cores.
+Asio's, and CI does that with ASAN, and with TSAN on all cores. The ``server`` program runs on one
+with ``--loop asio``, which is how ``scripts/bench.sh`` compares the two event loops.
 
 .. _io-runtimes-operations:
 
