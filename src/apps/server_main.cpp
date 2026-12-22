@@ -1,3 +1,5 @@
+#include "hq_interop.hpp"
+
 #include "anyhttp/ext/asio/executor.hpp"
 #include "anyhttp/file_handler.hpp"
 #include "anyhttp/request_handlers.hpp"
@@ -294,6 +296,7 @@ static int serve(Config config)
          auto& context = *contexts.emplace_back(Loop::make_context(config, threads_per_context));
          auto& server = servers.emplace_back(std::in_place, Loop::executor(context), config.server);
          server->on_request(handle_request);
+         hq::serve(*server, handle_request);
          if (config.server.port == 0) // the others join the port the first one got
             config.server.port = server->local_endpoint().port();
       }
