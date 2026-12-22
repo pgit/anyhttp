@@ -113,10 +113,7 @@ IoTask<std::vector<TcpEndpoint>> corosio_io_backend::resolve(Executor executor, 
    auto [ec, results] =
       co_await resolver.resolve(host, port, boost::corosio::resolve_flags::numeric_service);
 
-   std::vector<TcpEndpoint> endpoints;
-   for (auto&& entry : results)
-      endpoints.push_back(entry);
-   co_return std::tuple{ec, std::move(endpoints)};
+   co_return std::tuple{ec, results | std::ranges::to<std::vector>()};
 }
 
 IoTask<> corosio_io_backend::delay(const Executor&, std::chrono::steady_clock::time_point deadline)
