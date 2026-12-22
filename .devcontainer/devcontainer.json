@@ -6,7 +6,13 @@
 		"dockerfile": "Dockerfile",
 		"args": { }
 	},
-	"runArgs": [ "--cap-add=SYS_PTRACE", "--security-opt", "seccomp=unconfined" ],
+	"runArgs": [
+		"--cap-add=SYS_PTRACE", "--security-opt", "seccomp=unconfined",
+		// Publish 8080 for TCP (HTTP/1.1, HTTP/2) and UDP (HTTP/3) to the host, for testing from
+		// outside the container. forwardPorts would not do: VS Code tunnels TCP only.
+		"-p", "8080:8080/tcp",
+		"-p", "8080:8080/udp"
+	],
 
 	"customizations": {
 		"vscode": {
