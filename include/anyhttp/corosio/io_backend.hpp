@@ -100,7 +100,10 @@ struct corosio_io_backend
    using context_arg = Executor;
 
    static Executor get_executor(const Executor& executor) { return executor; }
-   static Executor make_strand(const Executor& executor) { return new_strand(executor); }
+   static Executor make_strand(const Executor& executor)
+   {
+      return detail::corosio_strand(executor);
+   }
 
    static corosio_transport make_transport(const Executor& executor)
    {

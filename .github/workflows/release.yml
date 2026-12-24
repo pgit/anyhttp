@@ -33,8 +33,10 @@ jobs:
   build:
     name: ${{ matrix.api }} ${{ matrix.flavor }}
     runs-on: &runs_on ubuntu-26.04
+    # A leg takes about 10 minutes. A test that hangs would hold the runner for GitHub's 6 hours.
+    timeout-minutes: 30
     container: &container
-      image: docker.io/psedoc/anyhttp:0.32
+      image: docker.io/psedoc/anyhttp:0.33
       # The Ubuntu 26.04 runner kernel's ASLR entropy is high enough that the binary can land in
       # TSAN's fixed shadow region. TSAN then re-execs itself with
       # personality(ADDR_NO_RANDOMIZE), which docker's default seccomp profile refuses -- the job
@@ -74,6 +76,17 @@ jobs:
             flavor: AWS-LC
             tls: AWS-LC
             cmake: -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          # COROSIO's library with the tests on Asio's event loop, through the backend for Asio
+          # (include/anyhttp/ext/asio/io_backend.hpp): once as it is, once on all cores with a strand
+          # of Asio's per connection.
+          - api: COROSIO
+            flavor: Asio loop, ASAN
+            cmake: -DCMAKE_BUILD_TYPE=Debug -DANYHTTP_TEST_ASIO_LOOP=ON -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
+            opts: ASAN_OPTIONS=detect_leaks=1
+          - api: COROSIO
+            flavor: Asio loop, TSAN, multithreaded
+            cmake: -DCMAKE_BUILD_TYPE=Debug -DANYHTTP_TEST_ASIO_LOOP=ON -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -DMULTITHREADED" -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+            opts: TSAN_OPTIONS=report_signal_unsafe=0
 
     steps:
       - &checkout
@@ -104,8 +117,9 @@ jobs:
           ldd build/test/test_all | tee ldd.txt
           ! grep -qE 'lib(ssl|crypto)\.so\.3' ldd.txt
 
+      # The watchdog shows what a test that hangs is doing, and fails the step after 10 minutes.
       - name: Run tests
-        run: env ${{ matrix.opts }} build/test/test_all
+        run: env ${{ matrix.opts }} scripts/watchdog.sh 600 build/test/test_all
 
       # Every test of a client once more, over TLS. External tools bring their own clients, so they
       # would only repeat themselves. On COROSIO, an HTTP/1.1 response can not be read over TLS once
@@ -113,7 +127,7 @@ jobs:
       # docs/corosio-port-plan.md.
       - name: Run tests over TLS
         run: >
-          env ${{ matrix.opts }} ANYHTTP_TEST_SCHEME=https build/test/test_all
+          env ${{ matrix.opts }} ANYHTTP_TEST_SCHEME=https scripts/watchdog.sh 600 build/test/test_all
           --gtest_filter=-External*${{ matrix.api == 'COROSIO' && ':ClientAsync/ClientAsync.WHEN_post_to_unknown_path_THEN_error_404/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Cancellation/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationContentLength/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.CancellationRange/HTTP11:ClientAsyncCancellation/ClientAsyncCancellation.Backpressure/HTTP11' || '' }}
 
   #

@@ -23,15 +23,29 @@ namespace anyhttp::inline corosio
 /// What makes the sockets, the timers and the strands, see asio/runtime.hpp.
 using IoBackend = bound_io_backend;
 
-/// The backend for a client or a server that has been given an executor: corosio's, which the
-/// executor has to be one of.
-inline IoBackend backend_of(Executor executor) { return make_corosio_backend(std::move(executor)); }
-
 /// The executor that everything runs on that does not say otherwise.
 inline Executor executor_of(const IoBackend& backend) { return backend.get_executor(); }
 
 /// A new strand on the event loop of \p backend, see the one that takes an executor.
 inline Executor new_strand(const IoBackend& backend) { return backend.make_strand(); }
+
+/**
+ * A new strand on the event loop \p executor belongs to, for a connection that has to be
+ * serialized against itself while the context runs on several threads. It wraps the context's own
+ * executor, not \p executor, which may be a strand itself.
+ */
+inline Executor new_strand(const Executor& executor) { return backend_of(executor).make_strand(); }
+
+/// Waits for \p duration to pass, or until cancelled (errors::canceled), on the event loop of the
+/// caller.
+inline Task<error_code> delay(std::chrono::steady_clock::duration duration)
+{
+   const auto deadline = std::chrono::steady_clock::now() + duration;
+   const Executor executor = co_await capy::this_coro::executor;
+   const IoBackend backend = backend_of(executor);
+   auto [ec] = co_await backend.delay(deadline);
+   co_return ec;
+}
 
 // -------------------------------------------------------------------------------------------------
 
@@ -51,8 +65,8 @@ public:
       : backend_(std::move(backend)), executor_(std::move(executor))
    {
    }
-   /// The same on corosio's event loop, which \p executor has to be one of.
-   explicit Timer(const Executor& executor) : Timer(make_corosio_backend(executor), executor) {}
+   /// The same on the event loop \p executor belongs to.
+   explicit Timer(const Executor& executor) : Timer(backend_of(executor), executor) {}
    Timer(const Timer&) = delete;
    Timer& operator=(const Timer&) = delete;
    ~Timer() { cancel(); }

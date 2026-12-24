@@ -237,6 +237,20 @@
             ]
         },
         {
+            "name": "build-corosio-on-asio",
+            "displayName": "COROSIO, tests on Asio's event loop",
+            "description": "ANYHTTP_TEST_ASIO_LOOP: the fixtures run the tests on an io_context of Asio's, through the backend of include/anyhttp/ext/asio/io_backend.hpp",
+            "inherits": [
+                "clang",
+                "corosio",
+                "base"
+            ],
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "ANYHTTP_TEST_ASIO_LOOP": "ON"
+            }
+        },
+        {
             "name": "build-corosio-tsan",
             "displayName": "COROSIO, ThreadSanitizer, multithreaded",
             "description": "MULTITHREADED makes the fixtures run the tests on all cores, a strand per connection. Runs clean; a report with an anyhttp frame at the racing access is ours",
@@ -381,6 +395,10 @@
         {
             "name": "build-corosio-asan",
             "configurePreset": "build-corosio-asan"
+        },
+        {
+            "name": "build-corosio-on-asio",
+            "configurePreset": "build-corosio-on-asio"
         },
         {
             "name": "build-corosio-tsan",

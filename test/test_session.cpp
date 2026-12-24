@@ -32,7 +32,7 @@ public:
    {
       std::move(handler)(make_error_code(errc::operation_not_supported), client::Request{});
    }
-   Task<void> do_session(Buffer&&) override { co_return; }
+   Task<void> do_session(Buffer) override { co_return; }
    void destroy() noexcept override { destroyed = true; }
 
    bool destroyed = false;

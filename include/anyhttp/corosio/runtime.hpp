@@ -28,7 +28,6 @@
 #include <boost/capy/task.hpp>
 #include <boost/capy/when_all.hpp>
 #include <boost/capy/when_any.hpp>
-#include <boost/corosio/delay.hpp>
 #include <boost/corosio/endpoint.hpp>
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/ip_address.hpp>
@@ -492,23 +491,15 @@ private:
 };
 } // namespace detail
 
-/**
- * A new strand on the io_context \p executor belongs to, for a connection that has to be
- * serialized against itself while the context runs on several threads. The strand wraps the
- * context's own executor, not \p executor, which may be a strand itself.
- */
-inline Executor new_strand(const Executor& executor)
+namespace detail
+{
+/// A new strand on the corosio::io_context \p executor belongs to, see new_strand() in timer.hpp.
+inline Executor corosio_strand(const Executor& executor)
 {
    auto& context = static_cast<boost::corosio::io_context&>(executor.context());
-   return Executor(detail::Strand(context.get_executor()));
+   return Executor(Strand(context.get_executor()));
 }
-
-/// Waits for \p duration to pass, or until cancelled (errors::canceled).
-inline Task<error_code> delay(std::chrono::steady_clock::duration duration)
-{
-   auto [ec] = co_await boost::corosio::delay(duration);
-   co_return ec;
-}
+} // namespace detail
 
 namespace detail
 {

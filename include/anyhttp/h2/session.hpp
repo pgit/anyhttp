@@ -212,7 +212,7 @@ class ServerSession : public ServerReference, public NGHttp2SessionImpl<Stream>
 public:
    ServerSession(server::Server::Impl& parent, Executor executor, Stream&& stream);
 
-   Task<void> do_session(Buffer&& data) override;
+   Task<void> do_session(Buffer data) override;
 
    /// Set if this session continues an HTTP/1.1 request that has been upgraded to h2c.
    std::optional<Upgrade> upgrade_;
@@ -255,7 +255,7 @@ class ClientSession : public ClientReference, public NGHttp2SessionImpl<Stream>
 public:
    ClientSession(client::Client::Impl& parent, Executor executor, Stream&& stream);
 
-   Task<void> do_session(Buffer&& data) override;
+   Task<void> do_session(Buffer data) override;
    IoTask<> shutdown() override;
 
    void on_alt_svc(std::string_view field_value) override { client().on_alt_svc(field_value); }

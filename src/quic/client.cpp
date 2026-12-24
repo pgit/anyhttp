@@ -128,7 +128,7 @@ public:
    //
    void async_submit(SubmitHandler&& handler, std::string_view method, boost::urls::url url,
                      const Fields& headers) override;
-   Task<void> do_session(Buffer&& data) override;
+   Task<void> do_session(Buffer data) override;
    void destroy() noexcept override;
    IoTask<> shutdown() override;
 
@@ -290,7 +290,7 @@ int QuicClientSession::init(const UdpEndpoint& remote, const ClientConfig& confi
 
 // -------------------------------------------------------------------------------------------------
 
-Task<void> QuicClientSession::do_session(Buffer&&)
+Task<void> QuicClientSession::do_session(Buffer)
 {
    if (flush_write() != 0)
    {

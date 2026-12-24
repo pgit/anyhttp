@@ -42,6 +42,16 @@ if (ANYHTTP_H2_V2)
 endif()
 
 add_executable(test_all ${SRC_FILES})
+
+# The fixtures' IoContext is Asio's io_context, and everything runs on the backend for Asio
+# (include/anyhttp/ext/asio/io_backend.hpp) instead of corosio's.
+option(ANYHTTP_TEST_ASIO_LOOP "Run the tests on an io_context of Asio's (COROSIO only)" OFF)
+if (ANYHTTP_TEST_ASIO_LOOP)
+    if (NOT ANYHTTP_COROSIO)
+        message(FATAL_ERROR "ANYHTTP_TEST_ASIO_LOOP needs ANYHTTP_API=COROSIO")
+    endif()
+    target_compile_definitions(test_all PRIVATE ANYHTTP_TEST_ASIO_LOOP=1)
+endif()
 # not a test: lets TSAN see weak_ptr's synchronization, see there
 target_sources(test_all PRIVATE tsan_libcxx.cpp)
 # not a test either: what a test needs of <linux/tcp.h>, which clashes with Asio's includes

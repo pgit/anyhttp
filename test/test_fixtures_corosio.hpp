@@ -11,15 +11,41 @@
 #include <boost/capy/results.hpp>
 #include <boost/capy/task.hpp>
 #include <boost/capy/when_all.hpp>
-#include <boost/corosio/delay.hpp>
 #include <boost/corosio/io_context.hpp>
 
 #include <system_error>
 #include <type_traits>
 #include <variant>
 
+#if ANYHTTP_TEST_ASIO_LOOP
+#include "anyhttp/ext/asio/executor.hpp"
+
+#include <boost/asio/io_context.hpp>
+
+/**
+ * The context the tests run their servers and clients on: with ANYHTTP_TEST_ASIO_LOOP, an
+ * io_context of Asio's, whose executor brings the backend for Asio (ext/asio/io_backend.hpp) with
+ * it. It has the members of corosio's that the tests use.
+ */
+class IoContext
+{
+public:
+   anyhttp::Executor get_executor() { return anyhttp::asio_executor(context_.get_executor()); }
+
+   std::size_t run() { return context_.run(); }
+   std::size_t run_one() { return context_.run_one(); }
+   std::size_t poll() { return context_.poll(); }
+   bool stopped() const { return context_.stopped(); }
+   void restart() { context_.restart(); }
+   void stop() { context_.stop(); }
+
+private:
+   boost::asio::io_context context_;
+};
+#else
 /// The context the tests run their servers and clients on.
 using IoContext = boost::corosio::io_context;
+#endif
 
 // =================================================================================================
 
@@ -45,7 +71,7 @@ Task<T> stop_after(std::chrono::duration<Rep, Period> timeout, Task<T> task)
       co_return {canceled};
    };
    auto run_timer = [&]() -> boost::capy::task<boost::capy::results<>> {
-      auto [ec] = co_await boost::corosio::delay(timeout);
+      auto ec = co_await delay(timeout);
       co_return {ec ? ec : canceled};
    };
    std::ignore = co_await boost::capy::when_all(run_task(), run_timer());
