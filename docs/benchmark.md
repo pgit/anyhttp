@@ -30,16 +30,21 @@ never against a number in this file.
 scripts/bench.sh [-D seconds | -n requests] [-c clients] [-m streams] [-M depth] [-t threads] [-i] [-p port] [-u path] [-P] [-2] [-B] [-N] [-v]
 ```
 
-It builds and starts the server of `build-release/`, configuring a missing tree with
-`scripts/configure.sh`, runs h2load over HTTP/1.1, HTTP/2 and HTTP/3 against it, and prints a table
-of req/s, each row's req/s relative to the `build-release/` row of its protocol (`rel`), MB/s,
-failures and median/p99 latency. A row names what it measures in three columns: the server program
-(`anyhttp` or `nghttpd`), its event loop (`corosio`; `libev` for nghttpd) and the protocol
+It builds the server of `build-release/`, configuring a missing tree with `scripts/configure.sh`,
+runs h2load over HTTP/1.1, HTTP/2 and HTTP/3 against it, first on Corosio's event loop and then on
+Asio's (`server --loop asio`, through the bridge in `include/anyhttp/ext/asio/`), and prints a table
+of req/s, each row's req/s relative to the `build-release/` row on Corosio of its protocol (`rel`),
+MB/s, failures and median/p99 latency. Both loops are in the one binary, so the loop is the only
+difference between the two rows. A row names what it measures in three columns: the server program
+(`anyhttp` or `nghttpd`), its event loop (`corosio` or `asio`; `libev` for nghttpd) and the protocol
 implementation (`boost.http` for HTTP/1.1, `nghttp2` or `nghttp2v2` for HTTP/2, `ngtcp2+nghttp3`
 for HTTP/3), so that loop and implementation are never folded into one name.
 
 Until the ASIO runtime was removed, it compared the servers of the two runtimes, both on OpenSSL:
-the sections below that name ASIO and COROSIO are from then, and the trees they name are gone.
+the sections below that name ASIO and COROSIO are from then, and the trees they name are gone. Its
+`asio` rows are not those of today, which run the same coroutines as the `corosio` ones, on Asio's
+sockets and timers. A release tree that is still configured for the ASIO runtime or for AWS-LC,
+which CMake now refuses, is configured afresh, and so built from scratch once.
 
 nghttpd, if it is on the PATH, adds an HTTP/2 row and its ratio to anyhttp as a reference: the same
 nghttp2 and OpenSSL without anyhttp around them. It serves files from a document root that matches
@@ -47,15 +52,14 @@ the server program on `/` ("Hello, World!") and `/test/*`; other paths are 404s 
 as failed. With `-t N` it runs N workers, each an event loop to which the accepting thread hands
 connections round robin, which is closer to `-i` than to a shared context.
 
-`-2` adds the tree over nghttp2 version 2 as one more HTTP/2 row: `build-h2v2-release/`,
-implementation `nghttp2v2`, so that the HTTP/2 library is the only difference from the `nghttp2`
-row. With it
-comes `nghttpd-v2`, version 2's own nghttpd, as their reference: one more `nghttpd` row, with
-implementation `nghttp2v2`. The devcontainer installs it next to version 1's nghttpd
-(`.devcontainer/base/Dockerfile`).
+`-2` adds the tree over nghttp2 version 2 as one more HTTP/2 row on each event loop:
+`build-h2v2-release/`, implementation `nghttp2v2`, so that the HTTP/2 library is the only difference
+from the `nghttp2` row of the same loop. With it comes `nghttpd-v2`, version 2's own nghttpd, as
+their reference: one more `nghttpd` row, with implementation `nghttp2v2`. The devcontainer installs
+it next to version 1's nghttpd (`.devcontainer/base/Dockerfile`).
 
-On a terminal the event loops are in colour (corosio orange, nghttpd grey), and so are the
-implementations and the ratios that differ from anyhttp's by more than 5%; `NO_COLOR` turns that
+On a terminal the event loops are in colour (corosio orange, asio blue, nghttpd grey), and so are
+the implementations and the ratios that differ from corosio's by more than 5%; `NO_COLOR` turns that
 off.
 
 | option | meaning |

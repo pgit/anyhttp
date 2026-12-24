@@ -531,7 +531,9 @@ names an interface to send through instead of the one the routes pick, on Linux.
 connection comes from, and the client where it goes.
 
 :cpp:struct:`quic::Config` has the flow control limits and how writes reach the stack, and
-:src:`docs/quic-streams-plan.md` has how all this came about.
+:src:`docs/quic-streams-plan.md` has how all this came about. A complete protocol on top of it is
+in :src:`src/apps/hq_interop.hpp`: ``hq-interop``, the HTTP/0.9 of the QUIC interop tests, which
+hands its requests to the same handler as the other versions of HTTP.
 
 Deploying the programs
 ----------------------
