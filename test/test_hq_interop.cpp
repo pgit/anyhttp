@@ -2,11 +2,13 @@
 
 #include "../src/apps/hq_interop.hpp"
 
+#include "anyhttp/file_handler.hpp"
 #include "anyhttp/net.hpp"
 #include "anyhttp/quic.hpp"
 #include "anyhttp/request_handlers.hpp"
 
 #include <array>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,6 +25,8 @@ Task<void> handle(server::Request request, server::Response response)
    const std::string path = request.url().path();
    if (path == "/echo")
       co_await echo(std::move(request), std::move(response));
+   else if (path.starts_with("/test/"))
+      co_await serve_file(std::move(request), std::move(response), "test", "/test");
    else if (path == "/")
       co_await hello_world(std::move(response));
    else if (auto [ec] = co_await response.submit(404, {}); !ec)
@@ -109,6 +113,25 @@ TEST_F(HqInterop, WHEN_page_is_requested_THEN_response_is_the_bare_body)
          EXPECT_FALSE(ec) << ec.message();
          EXPECT_EQ(body, "Hello, World!\n");
       }
+   });
+}
+
+//
+// A client that takes its input from a terminal or a pipe sends the FIN when that ends, not with
+// the request line. The file has to come before that.
+//
+TEST_F(HqInterop, WHEN_fin_is_held_back_THEN_file_is_served_anyway)
+{
+   run([](quic::Connection& connection) -> Task<void> {
+      auto [ec, stream] = co_await connection.open_stream();
+      EXPECT_FALSE(ec) << ec.message();
+      const std::string request = "GET /test/data/64k\r\n";
+      std::ignore = co_await stream.write(make_buffer(request));
+
+      auto [read_ec, body] = co_await read_all(stream);
+      EXPECT_FALSE(read_ec) << read_ec.message();
+      EXPECT_EQ(body.size(), std::filesystem::file_size("test/data/64k"));
+      std::ignore = co_await stream.write_eof();
    });
 }
 

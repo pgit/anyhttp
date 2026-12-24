@@ -1,6 +1,7 @@
 #include "test_fixtures.hpp"
 
 #include "anyhttp/file_handler.hpp"
+#include "anyhttp/request_handlers.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -125,6 +126,51 @@ TEST_P(FileHandler, WHEN_file_is_large_THEN_serves_all_of_it)
       auto message = co_await get(session, "/custom/large.bin");
       EXPECT_EQ(message.status_int(), 200);
       EXPECT_EQ(message.body(), std::string(256_k, 'x'));
+   };
+}
+
+//
+// The response must not wait for the end of the request, which this client sends only once it has
+// seen all of the response. The session has to be good for another request after that.
+//
+TEST_P(FileHandler, WHEN_request_is_not_ended_THEN_responds_anyway)
+{
+   clientSession = [this](Session session) -> Task<void> {
+      for (auto [path, status, content] : {std::tuple{"/custom/hello.txt", 200, "Hello, File!"},
+                                           std::tuple{"/custom/nope.txt", 404, ""}})
+      {
+         auto target = boost::urls::url(url).set_path(path);
+         auto request = check(co_await session.submit(target, {}));
+         auto response = check(co_await request.get_response());
+         EXPECT_EQ(response.status_code(), status);
+         auto body = co_await read(response);
+         EXPECT_EQ(body, content);
+         check(co_await request.write_eof());
+      }
+
+      auto message = co_await get(session, "/custom/hello.txt");
+      EXPECT_EQ(message.body(), "Hello, File!");
+   };
+}
+
+//
+// A body that nobody asked for is read all the same: over HTTP/1.1, what is left of it would cost
+// the connection, and with it the second request.
+//
+TEST_P(FileHandler, WHEN_request_has_a_body_THEN_session_stays_usable)
+{
+   clientSession = [this](Session session) -> Task<void> {
+      const std::string upload(64_k, 'u');
+      auto target = boost::urls::url(url).set_path("/custom/large.bin");
+      auto request = check(co_await session.submit(target, {}));
+      check(co_await request.write_eof(make_buffer(upload)));
+      auto response = check(co_await request.get_response());
+      EXPECT_EQ(response.status_code(), 200);
+      auto body = co_await read(response);
+      EXPECT_EQ(body, std::string(256_k, 'x'));
+
+      auto message = co_await get(session, "/custom/hello.txt");
+      EXPECT_EQ(message.body(), "Hello, File!");
    };
 }
 
