@@ -51,12 +51,12 @@ static void destroy_on_its_executor(const std::shared_ptr<Session::Impl>& sessio
 /// How many ports the server tries for TCP and UDP both, with Config::port 0, see Server::Impl().
 static constexpr int max_udp_attempts = 10;
 
-Server::Impl::Impl(Executor executor, Config config)
-   : config_(std::move(config)), executor_(std::move(executor)),
+Server::Impl::Impl(IoBackend backend, Config config)
+   : config_(std::move(config)), backend_(std::move(backend)), executor_(executor_of(backend_)),
      tls_context_(make_server_tls_context(config_.tls_certificate_chain, config_.tls_private_key,
                                           config_.tls_protocols, config_.tls_keylog_file)),
-     accept_executor_(config_.use_strand ? new_strand(executor_) : executor_),
-     acceptor_(io::make_acceptor(executor_)), loops_(accept_executor_), handlers_(accept_executor_)
+     accept_executor_(config_.use_strand ? new_strand(backend_) : executor_),
+     acceptor_(io::make_acceptor(backend_)), loops_(accept_executor_), handlers_(accept_executor_)
 {
    mlogi("ctor");
 
@@ -314,9 +314,9 @@ Task<void> Server::Impl::handle_connection(Executor executor, TcpSocket socket)
       // refused by the handshake, see server::Config::tls_protocols.
       //
       if (alpn == "h2")
-         session = h2::make_server_session(*this, executor, std::move(tls));
+         session = h2::make_server_session(*this, executor, io::session_stream(std::move(tls)));
       else
-         session = h1::make_server_session(*this, executor, std::move(tls));
+         session = h1::make_server_session(*this, executor, io::session_stream(std::move(tls)));
    }
 
    else if (detected == detail::Detected::h2c)
@@ -395,9 +395,8 @@ Task<void> Server::Impl::tcp_accept_loop()
       // NOTE: This is slow. Consider multiple IO contexts instead,
       //       or explicit thread pools where really needed.
       //
-      auto connection_executor = config().use_strand ? new_strand(executor_) : executor_;
-      auto socket = io::make_socket(connection_executor);
-      auto [ec] = co_await io::accept(acceptor_, socket);
+      auto connection_executor = config().use_strand ? new_strand(backend_) : executor_;
+      auto [ec, socket] = co_await io::accept(acceptor_, connection_executor);
       if (ec)
       {
          // operation_canceled: by destroy()

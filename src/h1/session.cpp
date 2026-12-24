@@ -795,9 +795,10 @@ public:
 // =================================================================================================
 
 template <typename Stream>
-H1Session<Stream>::H1Session(std::string_view prefix, Executor executor, Stream&& stream)
-   : log_prefix_(prefix), executor_(std::move(executor)), stream_(std::move(stream)),
-     serializer_(h1::make_serializer_config())
+H1Session<Stream>::H1Session(std::string_view prefix, IoBackend backend, Executor executor,
+                             Stream&& stream)
+   : log_prefix_(prefix), backend_(std::move(backend)), executor_(std::move(executor)),
+     stream_(std::move(stream)), serializer_(h1::make_serializer_config())
 {
    mlogd("session created");
 }
@@ -818,7 +819,7 @@ template <typename Stream>
 ServerSession<Stream>::ServerSession(server::Server::Impl& parent, Executor executor,
                                      Stream&& stream)
    : ServerSessionBase(parent),
-     super(anyhttp::log_prefix(Role::server, "h1", io::remote_endpoint(stream)),
+     super(anyhttp::log_prefix(Role::server, "h1", io::remote_endpoint(stream)), parent.backend(),
            std::move(executor), std::move(stream)),
      parser_(h1::make_parser_config(true, parent.config().max_header_size))
 {
@@ -829,7 +830,7 @@ template <typename Stream>
 ClientSession<Stream>::ClientSession(client::Client::Impl& parent, Executor executor,
                                      Stream&& stream)
    : ClientSessionBase(parent),
-     super(anyhttp::log_prefix(Role::client, "h1", io::remote_endpoint(stream)),
+     super(anyhttp::log_prefix(Role::client, "h1", io::remote_endpoint(stream)), parent.backend(),
            std::move(executor), std::move(stream)),
      parser_(h1::make_parser_config(false, parent.config().max_header_size))
 {
@@ -854,7 +855,7 @@ Task<void> H1Session<Stream>::end_connection(bool notify)
    {
       if (cancelled(cancellation))
          co_return;
-      if (auto ec = co_await async_teardown(stream_); ec)
+      if (auto ec = co_await async_teardown(stream_, backend_); ec)
       {
          if (cancelled(cancellation))
             co_return;
@@ -885,7 +886,8 @@ Task<void> H1Session<Stream>::end_connection(bool notify)
 
    if (cancelled(cancellation))
       co_return;
-   if (auto drained = co_await io::drain(stream_, this->weak_from_this(), get_executor(), 2s))
+   if (auto drained =
+          co_await io::drain(stream_, this->weak_from_this(), backend_, get_executor(), 2s))
       mlogd("dropped {} bytes the peer sent after the last message", drained);
    if (cancelled(cancellation))
       co_return; // the peer may not have ended its side yet: wait for it again next time

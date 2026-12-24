@@ -243,6 +243,13 @@ std::optional<TcpEndpoint> remote_endpoint(Stream& stream) noexcept
    return endpoint;
 }
 
+/// What a session runs on, with \p stream in it: \p stream itself, see corosio/net.hpp.
+template <SocketStream Stream>
+Stream&& session_stream(Stream&& stream)
+{
+   return std::move(stream);
+}
+
 } // namespace io
 
 // -------------------------------------------------------------------------------------------------
@@ -256,9 +263,10 @@ std::optional<TcpEndpoint> remote_endpoint(Stream& stream) noexcept
  *
  * The peer answers a "close_notify" with one of its own, and one that never does must not keep the
  * session around for good, so the wait for it is bounded: the connection is going away either way.
+ * The timer for that is one of \p backend's, which is not needed on ASIO.
  */
 template <SocketStream Stream>
-Task<error_code> async_teardown(Stream& stream)
+Task<error_code> async_teardown(Stream& stream, IoBackend /*backend*/ = {})
 {
    constexpr auto timeout = std::chrono::seconds(2);
 
@@ -336,6 +344,12 @@ inline void cancel(TcpAcceptor& acceptor) noexcept
 inline auto accept(TcpAcceptor& acceptor, TcpSocket& socket)
 {
    return acceptor.async_accept(socket, boost::asio::as_tuple);
+}
+
+/// Accepts the next connection, onto \p executor: <tt>(error_code, TcpSocket)</tt>.
+inline auto accept(TcpAcceptor& acceptor, const Executor& executor)
+{
+   return acceptor.async_accept(executor, boost::asio::as_tuple);
 }
 
 /// Turns off Nagle's algorithm, without which HTTP/2 is very slow (and the TLS handshake slower).

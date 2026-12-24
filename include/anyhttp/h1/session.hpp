@@ -66,7 +66,7 @@ template <typename Stream>
 class H1Session : public ::anyhttp::Session::Impl
 {
 protected:
-   H1Session(std::string_view log_prefix, Executor executor, Stream&& stream);
+   H1Session(std::string_view log_prefix, IoBackend backend, Executor executor, Stream&& stream);
 
 public:
    ~H1Session() override;
@@ -128,6 +128,7 @@ protected:
 
 public:
    std::string log_prefix_;
+   IoBackend backend_;
    Executor executor_;
    Stream stream_;
 

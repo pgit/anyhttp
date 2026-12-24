@@ -299,6 +299,14 @@ public:
    /// \param config What it connects to, and how.
    Client(Executor executor, Config config);
 
+#if ANYHTTP_COROSIO
+   /// A client on the event loop of \p backend, which makes its sockets and timers. The one that
+   /// takes an executor is on corosio's.
+   /// \param backend What the client and its sessions run on.
+   /// \param config What it connects to, and how.
+   Client(bound_io_backend backend, Config config);
+#endif
+
    /// The executor type, for what looks for one.
    using executor_type = Executor;
 

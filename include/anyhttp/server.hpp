@@ -346,6 +346,15 @@ public:
    /// \throws std::exception for a certificate that can't be read or a port that is taken.
    Server(Executor executor, Config config);
 
+#if ANYHTTP_COROSIO
+   /// Starts listening on the event loop of \p backend, which makes its sockets and timers. The one
+   /// that takes an executor is on corosio's.
+   /// \param backend What the server and its connections run on.
+   /// \param config Where it listens, and how it serves.
+   /// \throws std::exception for a certificate that can't be read or a port that is taken.
+   Server(bound_io_backend backend, Config config);
+#endif
+
    /// The executor type, for what looks for one.
    using executor_type = Executor;
 

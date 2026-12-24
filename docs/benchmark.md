@@ -12,6 +12,7 @@ never against a number in this file.
 ## Contents
 
 - [How to measure](#how-to-measure)
+- [COROSIO: the socket behind an io_backend](#corosio-the-socket-behind-an-io_backend)
 - [HTTP/2: nghttpd vs anyhttp](#http2-nghttpd-vs-anyhttp)
 - [Threads: one shared context or one context per thread](#threads-one-shared-context-or-one-context-per-thread)
 - [ASIO vs COROSIO](#asio-vs-corosio)
@@ -117,6 +118,71 @@ The tables below use `-c 32` unless they say otherwise.
 - For a gap that depends on scheduling, temporary atomic counters (wake-ups, flushes, packets,
   datagrams, timer arms) dumped at shutdown and compared per request with `-c 1 -m 1` found more
   than any profile did (see [ASIO vs COROSIO](#asio-vs-corosio)).
+
+---------------------------------------------------------------------------------------------------
+
+## COROSIO: the socket behind an io_backend
+
+*2026-12-20, `c03220c` against the change that puts COROSIO's sockets behind an `io_backend`.* A
+connection is an `any_transport` there, so every read and write goes through one more type-erased
+call than on a `corosio::tcp_socket`. Over TLS, `openssl_stream` erases what it runs on anyway, and
+it now runs on that `any_transport`:
+
+```
+c03220c:  session<TlsStream> -> openssl_stream -> any_stream -> tcp_socket
+now:      session<TlsStream> -> openssl_stream -> any_stream -> any_transport -> corosio_transport -> tcp_socket
+```
+
+### Results
+
+HTTP/1.1 over TLS, one thread, `/`, `h2load -c 8 -t 1 --h1 -m 1`, the server pinned to core 2 and
+h2load to core 4 with `taskset`; eight interleaved rounds of 60,000 requests, medians:
+
+| server | req/s | CPU per request (user + sys) |
+|---|---|---|
+| `c03220c` | 85.7k | 11.3 us |
+| the change | 76.6k (-11%) | 12.7 us |
+| the change, with TLS sessions on an `any_transport` around the `TlsStream` | 64.7k (-25%) | 15.2 us |
+
+The last row was the change's first version: one session per protocol for TLS and cleartext both,
+on an `any_transport` that held the `TlsStream`, which put a second erased call on top. Sessions
+are instantiated for `TlsStream` again, as on `c03220c`. With `h2load -c 64 -t 2` on cores 4 and 6
+the three were at 60.5k, 55.9k (-8%) and 53.2k (-12%).
+
+The other protocols, three interleaved rounds of `h2load -D 4 -c 8 -t 1` (`-m 10` for h2 and h3),
+of the first version: HTTP/2 over TLS 320-327k against 315-323k, HTTP/2 cleartext 383-388k against
+376-384k, HTTP/3 141-142k against 145k, HTTP/1.1 cleartext 88.8-89.4k against 82.8-84.4k (-7%).
+Cleartext sessions are the same in both versions: one erased call more than on `c03220c`.
+
+### Where it goes
+
+Not into instructions or system calls:
+
+- callgrind with `--cache-sim=yes --branch-sim=yes`, zeroed after 500 requests and dumped after
+  5,000 more: 60.3k against 60.6k instructions per request, 17 more L1 data misses and 4 more
+  mispredicted indirect branches.
+- `strace -f`: the same calls in the same order, `recvfrom`, then two `sendto`, per request.
+
+`perf record -e cpu-clock:u -p PID` (user space only, see [Tools](#tools-that-work-here)) put about
+0.3 us per request into capy's `any_read_stream` and `any_write_stream`, their thunks and the
+construction of their awaitables, 0.13 us more into `memmove`, and the rest into small increases all
+over, OpenSSL's unchanged functions included. The system time grows as much as the user time,
+with the same system calls: on loopback a `sendto()` wakes h2load, and that costs more when h2load
+has gone idle, which it does more often when the server is slower.
+
+### What it means
+
+The extra call costs about 10% of a hello-world HTTP/1.1 request over TLS, less as a handler does
+more, and next to nothing on HTTP/2 and HTTP/3, which read and write many requests at a time. To
+remove it, a backend would have to make the TLS stream over its own socket type, which it knows,
+instead of over the `any_transport` it returns.
+
+### Reproduce
+
+`/proc/PID/stat` before and after, as in [Tools](#tools-that-work-here), with
+`taskset -c 2 build-corosio-release/src/server -p 18080 -t 1` and
+`taskset -c 4 h2load -n 60000 -c 8 -t 1 --h1 -m 1 https://127.0.0.1:18080/`, alternating two saved
+binaries.
 
 ---------------------------------------------------------------------------------------------------
 

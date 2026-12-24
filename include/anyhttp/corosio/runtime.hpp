@@ -618,54 +618,6 @@ private:
 
 // -------------------------------------------------------------------------------------------------
 
-/**
- * A timer that calls back when it expires, see asio/runtime.hpp. Each arm() starts a wait
- * of its own, which the next arm() or cancel() stops.
- *
- * A wait whose delay has expired may still be queued, behind the strand, when it is stopped: it
- * looks at its stop token again once it runs, so that a callback that has been replaced or
- * cancelled is never called.
- */
-class Timer
-{
-public:
-   explicit Timer(const Executor& executor) : executor_(executor) {}
-   Timer(const Timer&) = delete;
-   Timer& operator=(const Timer&) = delete;
-   ~Timer() { cancel(); }
-
-   template <typename Rep, typename Period, typename F>
-   void arm(std::chrono::duration<Rep, Period> delay, F&& on_expiry)
-   {
-      cancel();
-      stop_.emplace();
-      auto wait = [](std::chrono::steady_clock::duration delay,
-                     std::function<void()> on_expiry) -> Task<void> {
-         auto [ec] = co_await boost::corosio::delay(delay);
-         // Hoisted out of the condition: GCC cannot parse a co_await inside a member call.
-         const std::stop_token token = co_await capy::this_coro::stop_token;
-         if (!ec && !token.stop_requested())
-            on_expiry();
-      };
-      capy::run_async(
-         executor_, stop_->get_token(), []() noexcept {},
-         [](const std::exception_ptr&) noexcept {})(
-         wait(std::chrono::duration_cast<std::chrono::steady_clock::duration>(delay),
-              std::function<void()>(std::forward<F>(on_expiry))));
-   }
-
-   void cancel()
-   {
-      if (stop_)
-         stop_->request_stop();
-      stop_.reset();
-   }
-
-private:
-   Executor executor_;
-   std::optional<std::stop_source> stop_;
-};
-
 // -------------------------------------------------------------------------------------------------
 
 /**

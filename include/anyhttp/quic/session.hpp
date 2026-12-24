@@ -54,7 +54,7 @@ class QuicStream;
 class QuicSession : public Session::Impl
 {
 public:
-   explicit QuicSession(const Executor& executor);
+   QuicSession(const IoBackend& backend, const Executor& executor);
    ~QuicSession() override;
 
    //

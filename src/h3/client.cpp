@@ -505,7 +505,7 @@ void Http3ClientApplication::on_closed(error_code ec)
 // Entry point used by Client::Impl::async_connect() for Protocol::h3.
 // =================================================================================================
 
-Task<std::shared_ptr<Session::Impl>> async_connect_http3(Executor executor,
+Task<std::shared_ptr<Session::Impl>> async_connect_http3(IoBackend backend,
                                                          std::vector<TcpEndpoint> endpoints,
                                                          const client::Config& config)
 {
@@ -524,7 +524,7 @@ Task<std::shared_ptr<Session::Impl>> async_connect_http3(Executor executor,
                                   .local_port = config.local_port};
    const size_t max_header_size = config.max_header_size;
    co_return co_await quic::async_connect(
-      std::move(executor), std::move(endpoints), std::move(quic_config),
+      std::move(backend), std::move(endpoints), std::move(quic_config),
       [max_header_size](quic::QuicSession& session) -> std::unique_ptr<quic::QuicApplication> {
          return std::make_unique<Http3ClientApplication>(session, max_header_size);
       });

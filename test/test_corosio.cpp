@@ -30,6 +30,7 @@
 #include <boost/corosio/tcp_socket.hpp>
 #include <boost/corosio/test/socket_pair.hpp>
 
+#include "anyhttp/corosio/io_backend.hpp"
 #include "anyhttp/h1/io.hpp"
 #include "anyhttp/runtime.hpp"
 
@@ -414,8 +415,11 @@ TEST(CorosioRuntime, WHEN_peeking_THEN_bytes_are_seen_but_not_taken)
    ASSERT_FALSE(ec);
    std::string peeked, read;
 
-   auto run = [](boost::corosio::tcp_socket& server, boost::corosio::tcp_socket& client,
-                 std::string& peeked, std::string& read) -> Task<void> {
+   // as the server peeks, on its transport
+   TcpSocket transport(corosio_transport(std::move(server)));
+
+   auto run = [](TcpSocket& server, boost::corosio::tcp_socket& client, std::string& peeked,
+                 std::string& read) -> Task<void> {
       std::ignore = co_await capy::write(client, capy::const_buffer("\x16hello", 6));
       std::array<char, 1> first;
       auto [ec, n] = co_await io::peek(server, boost::asio::buffer(first));
@@ -426,7 +430,7 @@ TEST(CorosioRuntime, WHEN_peeking_THEN_bytes_are_seen_but_not_taken)
       EXPECT_FALSE(read_ec);
       read.assign(all.data(), m);
    };
-   launch(context.get_executor(), run(server, client, peeked, read));
+   launch(context.get_executor(), run(transport, client, peeked, read));
    context.run();
    EXPECT_EQ(peeked, "\x16");
    EXPECT_EQ(read, "\x16hello");

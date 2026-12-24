@@ -8,14 +8,12 @@
 #include "anyhttp/formatter.hpp" // IWYU pragma: keep
 #include "anyhttp/logging.hpp"
 
-#include <boost/corosio/resolver.hpp>
-#include <boost/corosio/socket_option.hpp>
-
 #include <cstring>
 #include <optional>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 
 namespace anyhttp::inline corosio
@@ -84,32 +82,29 @@ TlsContext make_client_tls_context(const std::string& ca_file, Protocol protocol
 namespace io
 {
 
-void listen(TcpAcceptor& acceptor, const TcpEndpoint& endpoint, bool reuse_port, bool dual_stack)
+std::optional<TcpEndpoint> remote_endpoint(int handle) noexcept
 {
-   const auto family =
-      endpoint.address().is_v4() ? boost::corosio::family::v4 : boost::corosio::family::v6;
-   if (auto ec = acceptor.open(family))
-      throw std::system_error(ec, "open");
-   if (auto ec = acceptor.set_option(boost::corosio::socket_option::reuse_address(true)))
-      throw std::system_error(ec, "reuse_address");
-   if (reuse_port)
-   {
-      if (auto ec = acceptor.set_option(boost::corosio::socket_option::reuse_port(true)))
-         throw std::system_error(ec, "reuse_port");
-   }
+   SocketAddress address;
+   address.size = sizeof(address.storage);
+   if (::getpeername(handle, address.data(), &address.size))
+      return std::nullopt;
+   return from_sockaddr(address.data(), address.size);
+}
 
-   // Accept IPv4 clients on an IPv6 listener, too, or not, see asio/net.cpp.
-   if (family == boost::corosio::family::v6)
-   {
-      if (auto ec = acceptor.set_option(boost::corosio::socket_option::v6_only(!dual_stack)))
-         logw("[{}] error {} dual-stack on {}: {}", log_prefix(Role::server),
-              dual_stack ? "enabling" : "disabling", endpoint, ec.message());
-   }
+TcpEndpoint local_endpoint(const TcpAcceptor& acceptor)
+{
+   SocketAddress address;
+   address.size = sizeof(address.storage);
+   if (::getsockname(acceptor.native_handle(), address.data(), &address.size))
+      return {};
+   return from_sockaddr(address.data(), address.size).value_or(TcpEndpoint{});
+}
 
-   if (auto ec = acceptor.bind(endpoint))
-      throw std::system_error(ec, "bind");
-   if (auto ec = acceptor.listen())
-      throw std::system_error(ec, "listen");
+/// As with ASIO, a failure here is not worth an error.
+void no_delay(TcpSocket& socket)
+{
+   const int on = 1;
+   ::setsockopt(socket.native_handle(), IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
 }
 
 std::pair<int, int> buffer_sizes(TcpSocket& socket)
@@ -130,18 +125,6 @@ void set_buffer_sizes(TcpSocket& socket, int send, int receive)
       ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_RCVBUF, &receive, sizeof(receive));
 }
 
-IoTask<std::vector<TcpEndpoint>> resolve(Executor executor, std::string host, std::string port)
-{
-   boost::corosio::resolver resolver(executor.context());
-   auto [ec, results] =
-      co_await resolver.resolve(host, port, boost::corosio::resolve_flags::numeric_service);
-
-   std::vector<TcpEndpoint> endpoints;
-   for (auto&& entry : results)
-      endpoints.push_back(entry);
-   co_return std::tuple{ec, std::move(endpoints)};
-}
-
 IoTask<TcpEndpoint> connect(TcpSocket& socket, std::vector<TcpEndpoint> endpoints,
                             std::optional<IpAddress> local, uint16_t port)
 {
@@ -157,15 +140,10 @@ IoTask<TcpEndpoint> connect(TcpSocket& socket, std::vector<TcpEndpoint> endpoint
          continue;
       }
 
-      socket.close();
-      if ((ec = socket.open(endpoint.address().is_v4() ? boost::corosio::family::v4
-                                                       : boost::corosio::family::v6)))
-         continue;
-      if (port != 0 && (ec = socket.set_option(boost::corosio::socket_option::reuse_address(true))))
-         continue;
-      if (bind && (ec = socket.bind({*address, port})))
-         continue;
-      std::tie(ec) = co_await socket.connect(endpoint);
+      std::optional<TcpEndpoint> from;
+      if (bind)
+         from.emplace(*address, port);
+      std::tie(ec) = co_await socket.connect(endpoint, from);
       if (!ec)
          co_return std::tuple{error_code{}, endpoint};
       if (ec == errc::operation_canceled) // and every further endpoint would be, too

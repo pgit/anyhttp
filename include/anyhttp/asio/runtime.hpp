@@ -449,6 +449,16 @@ inline void dispatch_to(const Executor& executor, F&& function)
 /// while the io_context runs on several threads (\c server::Config::use_strand).
 inline Executor new_strand(const Executor& executor) { return boost::asio::make_strand(executor); }
 
+/// What makes the sockets, the timers and the strands: an executor is all that takes on ASIO. On
+/// COROSIO, it is the io_backend, see anyhttp/io_backend.hpp.
+using IoBackend = Executor;
+
+/// The backend for a client or a server that has been given an executor.
+inline IoBackend backend_of(Executor executor) { return executor; }
+
+/// The executor that everything runs on that does not say otherwise.
+inline Executor executor_of(const IoBackend& backend) { return backend; }
+
 /// \endcond
 
 /// Waits for \p duration to pass. Cancelling the wait completes it early, with the error code
@@ -623,6 +633,8 @@ class Timer
 {
 public:
    explicit Timer(const Executor& executor) : timer_(executor) {}
+   /// Calls back on \p executor, and waits on the event loop of \p backend: that is the same one.
+   Timer(const IoBackend&, const Executor& executor) : timer_(executor) {}
 
    template <typename Rep, typename Period, typename F>
    void arm(std::chrono::duration<Rep, Period> delay, F&& on_expiry)

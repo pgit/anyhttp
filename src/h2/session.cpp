@@ -469,8 +469,8 @@ nghttp2_unique_ptr<nghttp2_session_callbacks> NGHttp2Session::setup_callbacks()
 
 // =================================================================================================
 
-NGHttp2Session::NGHttp2Session(std::string_view prefix, Executor executor)
-   : executor_(std::move(executor)), log_prefix_(prefix)
+NGHttp2Session::NGHttp2Session(std::string_view prefix, IoBackend backend, Executor executor)
+   : backend_(std::move(backend)), executor_(std::move(executor)), log_prefix_(prefix)
 {
    mlogd("session created");
 }

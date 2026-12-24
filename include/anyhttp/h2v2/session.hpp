@@ -44,7 +44,7 @@ class NGHttp2Stream;
 class NGHttp2Session : public anyhttp::Session::Impl
 {
 public:
-   NGHttp2Session(std::string_view prefix, Executor executor);
+   NGHttp2Session(std::string_view prefix, IoBackend backend, Executor executor);
    virtual ~NGHttp2Session();
 
    Executor get_executor() const noexcept override { return executor_; }
@@ -144,6 +144,7 @@ public:
 
 public:
    std::string log_prefix_;
+   IoBackend backend_;
    Executor executor_;
 
    nghttp2_conn* conn = nullptr;
@@ -173,8 +174,10 @@ template <typename Stream>
 class NGHttp2SessionImpl : public NGHttp2Session
 {
 protected:
-   NGHttp2SessionImpl(std::string_view log_prefix, Executor executor, Stream&& stream)
-      : NGHttp2Session(log_prefix, executor), stream_(std::move(stream))
+   NGHttp2SessionImpl(std::string_view log_prefix, IoBackend backend, Executor executor,
+                      Stream&& stream)
+      : NGHttp2Session(log_prefix, std::move(backend), std::move(executor)),
+        stream_(std::move(stream))
    {
    }
 

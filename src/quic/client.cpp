@@ -120,7 +120,7 @@ struct TlsClientContext
 class QuicClientSession : public QuicSession
 {
 public:
-   explicit QuicClientSession(const Executor& executor);
+   explicit QuicClientSession(const IoBackend& backend);
    ~QuicClientSession() override;
 
    //
@@ -170,8 +170,8 @@ private:
 // QuicClientSession implementation
 // =================================================================================================
 
-QuicClientSession::QuicClientSession(const Executor& executor)
-   : QuicSession(executor), socket_(io::make_udp_socket(get_executor()))
+QuicClientSession::QuicClientSession(const IoBackend& backend)
+   : QuicSession(backend, executor_of(backend)), socket_(io::make_udp_socket(backend))
 {
 }
 
@@ -465,7 +465,7 @@ void QuicClientSession::async_submit(SubmitHandler&& handler, std::string_view m
 
 // =================================================================================================
 
-Task<std::shared_ptr<QuicSession>> async_connect(Executor executor,
+Task<std::shared_ptr<QuicSession>> async_connect(IoBackend backend,
                                                  std::vector<TcpEndpoint> endpoints,
                                                  ClientConfig config, ApplicationFactory factory)
 {
@@ -496,7 +496,7 @@ Task<std::shared_ptr<QuicSession>> async_connect(Executor executor,
       if (local_address || config.local_port != 0)
          local.emplace(*address, config.local_port);
 
-      auto session = std::make_shared<QuicClientSession>(executor);
+      auto session = std::make_shared<QuicClientSession>(backend);
       if (auto ec = session->open(remote, config, local))
       {
          failed = ec;
@@ -509,7 +509,7 @@ Task<std::shared_ptr<QuicSession>> async_connect(Executor executor,
       std::shared_ptr<Session::Impl> impl = session;
 
       impl->background().launch(
-         executor, impl->do_session(Buffer{}),
+         impl->get_executor(), impl->do_session(Buffer{}),
          [impl, prefix = session->log_prefix()](const std::exception_ptr& ex) mutable {
             if (ex)
                logw("[{}] client run: {}", prefix, what(ex));
@@ -544,15 +544,15 @@ Task<std::shared_ptr<QuicSession>> async_connect(Executor executor,
    throw_error(failed);
 }
 
-Task<std::shared_ptr<QuicSession>> async_connect(Executor executor, std::string host,
+Task<std::shared_ptr<QuicSession>> async_connect(IoBackend backend, std::string host,
                                                  std::string port, ClientConfig config,
                                                  ApplicationFactory factory)
 {
-   auto [resolved, endpoints] = co_await io::resolve(executor, host, port);
+   auto [resolved, endpoints] = co_await io::resolve(backend, host, port);
    if (resolved)
       throw_error(resolved);
 
-   co_return co_await async_connect(std::move(executor), std::move(endpoints), std::move(config),
+   co_return co_await async_connect(std::move(backend), std::move(endpoints), std::move(config),
                                     std::move(factory));
 }
 
