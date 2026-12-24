@@ -1,8 +1,8 @@
 #pragma once
 
 //
-// What the fixtures of test_fixtures.hpp share, including test_fixtures_asio.hpp and
-// test_fixtures_corosio.hpp: each of these includes this first, so that it compiles on its own.
+// What the fixtures of test_fixtures.hpp share, including test_fixtures_corosio.hpp, which
+// includes this first, so that it compiles on its own.
 //
 #include "anyhttp/client.hpp"
 #include "anyhttp/formatter.hpp" // IWYU pragma: keep

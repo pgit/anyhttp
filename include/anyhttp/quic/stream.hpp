@@ -272,7 +272,7 @@ public:
    {
       //
       // An empty buffer is not a request to read anything: complete right away, without looking
-      // at whether the body has ended or the stream is even still there -- as ASIO does for a
+      // at whether the body has ended or the stream is even still there -- as Asio does for a
       // zero-length read.
       //
       if (boost::asio::buffer_size(buffer) == 0)

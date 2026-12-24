@@ -1,7 +1,6 @@
 //
-// The network half of the runtime layer for COROSIO, see anyhttp/net.hpp: what is not inline in
-// corosio/net.hpp. asio/net.cpp is its counterpart, in the same order, and net.cpp has what
-// both have in common.
+// The network half of the runtime layer, see anyhttp/net.hpp: what is not inline in
+// corosio/net.hpp. net.cpp has what is done on the native handle.
 //
 #include "anyhttp/net.hpp"
 
@@ -100,7 +99,7 @@ TcpEndpoint local_endpoint(const TcpAcceptor& acceptor)
    return from_sockaddr(address.data(), address.size).value_or(TcpEndpoint{});
 }
 
-/// As with ASIO, a failure here is not worth an error.
+/// A failure here is not worth an error.
 void no_delay(TcpSocket& socket)
 {
    const int on = 1;

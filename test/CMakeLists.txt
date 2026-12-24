@@ -25,10 +25,6 @@ add_compile_definitions(BOOST_PROCESS_USE_STD_FS)
 # exec, so it has no use for the notification in the first place.
 add_compile_definitions(BOOST_PROCESS_V2_DISABLE_NOTIFY_FORK)
 
-#
-# Both I/O runtimes build every test file: one that belongs to a single runtime, or has parts that do,
-# guards them with ANYHTTP_ASIO or ANYHTTP_COROSIO.
-#
 file(GLOB SRC_FILES test_*.cpp)
 
 #
@@ -45,11 +41,8 @@ add_executable(test_all ${SRC_FILES})
 
 # The fixtures' IoContext is Asio's io_context, and everything runs on the backend for Asio
 # (include/anyhttp/ext/asio/io_backend.hpp) instead of corosio's.
-option(ANYHTTP_TEST_ASIO_LOOP "Run the tests on an io_context of Asio's (COROSIO only)" OFF)
+option(ANYHTTP_TEST_ASIO_LOOP "Run the tests on an io_context of Asio's" OFF)
 if (ANYHTTP_TEST_ASIO_LOOP)
-    if (NOT ANYHTTP_COROSIO)
-        message(FATAL_ERROR "ANYHTTP_TEST_ASIO_LOOP needs ANYHTTP_API=COROSIO")
-    endif()
     target_compile_definitions(test_all PRIVATE ANYHTTP_TEST_ASIO_LOOP=1)
 endif()
 # not a test: lets TSAN see weak_ptr's synchronization, see there
@@ -58,28 +51,26 @@ target_sources(test_all PRIVATE tsan_libcxx.cpp)
 target_sources(test_all PRIVATE tcp_info.cpp)
 
 #
-# A test at compile time: on COROSIO, no public header brings Boost.Asio along, so that a program
-# that names none of it compiles none of it either. Each header goes into a file of its own, as a
-# program would include it. The public headers are what cmake/install.cmake installs, minus those of
-# the runtimes, which come through anyhttp/runtime.hpp anyway.
+# A test at compile time: no public header brings Boost.Asio along, so that a program that names
+# none of it compiles none of it either. Each header goes into a file of its own, as a program would
+# include it. The public headers are what cmake/install.cmake installs, minus the runtime layer,
+# which comes through anyhttp/runtime.hpp anyway, and the bridge to Asio, which is Asio's.
 #
-if (ANYHTTP_COROSIO)
-    file(GLOB_RECURSE public_headers CONFIGURE_DEPENDS RELATIVE ${PROJECT_SOURCE_DIR}/include
-         ${PROJECT_SOURCE_DIR}/include/anyhttp/*.hpp)
-    list(FILTER public_headers EXCLUDE
-         REGEX "/(asio|corosio|detail|h1|h2|h2v2|h3|quic)/|_impl\\.hpp$|/net\\.hpp$")
-    foreach (header IN LISTS public_headers)
-        string(MAKE_C_IDENTIFIER ${header} name)
-        file(CONFIGURE OUTPUT public_headers/${name}.cpp @ONLY CONTENT [[
+file(GLOB_RECURSE public_headers CONFIGURE_DEPENDS RELATIVE ${PROJECT_SOURCE_DIR}/include
+     ${PROJECT_SOURCE_DIR}/include/anyhttp/*.hpp)
+list(FILTER public_headers EXCLUDE
+     REGEX "/(ext|corosio|detail|h1|h2|h2v2|h3|quic)/|_impl\\.hpp$|/net\\.hpp$")
+foreach (header IN LISTS public_headers)
+    string(MAKE_C_IDENTIFIER ${header} name)
+    file(CONFIGURE OUTPUT public_headers/${name}.cpp @ONLY CONTENT [[
 #include <@header@>
 
 #if defined(BOOST_ASIO_VERSION)
-#error "<@header@> brings Boost.Asio along on COROSIO"
+#error "<@header@> brings Boost.Asio along"
 #endif
 ]])
-        target_sources(test_all PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/public_headers/${name}.cpp)
-    endforeach()
-endif()
+    target_sources(test_all PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/public_headers/${name}.cpp)
+endforeach()
 target_link_libraries(test_all PRIVATE GTest::gtest_main GTest::gmock)
 target_link_libraries(test_all PRIVATE spdlog::spdlog_header_only)
 

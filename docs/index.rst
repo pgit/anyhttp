@@ -3,9 +3,10 @@ anyhttp
 
 A low-level C++23 HTTP client and server library: HTTP/1.1, HTTP/2 and HTTP/3 behind one
 type-erasing interface, hence the *any* in the name, and plain QUIC streams next to HTTP/3 for
-protocols of your own. It runs on either `Asio
-<https://www.boost.org/doc/libs/release/doc/html/boost_asio.html>`__ or `Corosio
-<https://github.com/cppalliance/corosio>`__, chosen when a build is configured.
+protocols of your own. It is written in the coroutines of `Capy
+<https://github.com/cppalliance/capy>`__, and runs on `Corosio
+<https://github.com/cppalliance/corosio>`__'s event loop, or on one of `Asio
+<https://www.boost.org/doc/libs/release/doc/html/boost_asio.html>`__'s.
 
 .. warning::
    **THIS REPOSITORY IS PURELY EXPERIMENTAL.** It is not meant for production use, and anything in it

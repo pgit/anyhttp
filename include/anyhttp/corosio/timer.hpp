@@ -1,8 +1,8 @@
 #pragma once
 
 //
-// The last part of the runtime layer for capy/corosio, apart from corosio/runtime.hpp as it waits
-// through an io_backend, which needs what is in there. asio/runtime.hpp has its counterpart.
+// The last part of the runtime layer, apart from corosio/runtime.hpp as it waits through an
+// io_backend, which needs what is in there.
 //
 
 #include "anyhttp/corosio/runtime.hpp"
@@ -20,7 +20,7 @@ namespace anyhttp::inline corosio
 
 // =================================================================================================
 
-/// What makes the sockets, the timers and the strands, see asio/runtime.hpp.
+/// What makes the sockets, the timers and the strands: the io_backend, see anyhttp/io_backend.hpp.
 using IoBackend = bound_io_backend;
 
 /// The executor that everything runs on that does not say otherwise.
@@ -49,8 +49,11 @@ inline Task<error_code> delay(std::chrono::steady_clock::duration duration)
 
 // -------------------------------------------------------------------------------------------------
 
+/// \cond internal
 /**
- * A timer that calls back when it expires, see asio/runtime.hpp. Each arm() starts a wait
+ * A timer that calls back when it expires, which is what an engine with timeouts of its own
+ * (ngtcp2) needs: it tells when, and wants to be called then. Arming the timer again replaces
+ * both the expiry and the callback. Callbacks run on the timer's executor. Each arm() starts a wait
  * of its own, which the next arm() or cancel() stops.
  *
  * A wait whose delay has expired may still be queued, behind the strand, when it is stopped: it
@@ -105,6 +108,7 @@ private:
    Executor executor_;
    std::optional<std::stop_source> stop_;
 };
+/// \endcond
 
 // =================================================================================================
 

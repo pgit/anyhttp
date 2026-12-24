@@ -13,24 +13,24 @@ namespace anyhttp
 
 // =================================================================================================
 
-/// The completion signature of \c Session::async_submit: the error and the request.
+/// The completion signature of \c Session::submit: the error and the request.
 using Submit = void(error_code, client::Request);
 using SubmitHandler = Completion<Submit>;
 
-/// The completion signature of \c Session::async_get: the error and the whole response.
+/// The completion signature of \c Session::get: the error and the whole response.
 using Get = void(error_code, client::Message);
 using GetHandler = Completion<Get>;
 
-/// The completion signature of \c Session::async_shutdown.
+/// The completion signature of \c Session::shutdown.
 using SessionShutdown = void(error_code);
 using SessionShutdownHandler = Completion<SessionShutdown>;
 
 /**
- * One connection of a client, as a handle: what \ref client::Client::async_connect gives. Requests
+ * One connection of a client, as a handle: what \ref client::Client::connect gives. Requests
  * are submitted on it, as many at a time as the protocol and the peer allow.
  *
  * It can be moved but not copied, and destroying it ends the connection the abrupt way, see
- * \ref async_shutdown. It is to be used on its executor only. The requests and responses it has
+ * \ref shutdown. It is to be used on its executor only. The requests and responses it has
  * given out may outlive it, and fail from then on.
  */
 class Session
@@ -57,7 +57,7 @@ public:
    /**
     * Ends the connection the abrupt way, as \ref reset() does, and waits until the coroutine that
     * drives it is over. Once this has completed, nothing of the session runs any more, and the
-    * context has no work left of it. For an orderly end, \ref async_shutdown() comes first.
+    * context has no work left of it. For an orderly end, \ref shutdown() comes first.
     *
     * The handle is empty from the call on. The caller's own cancellation does not cut the wait
     * short: what it waits for has been stopped already, and is about to end. Without a
@@ -70,15 +70,25 @@ public:
    Task<void> join();
 
 public:
+   //
+   // TODO: There is only a single Session interface for both server and client. This even might
+   //       make sense for HTTP/2, where the server can also (sort of) submit a push promise to the
+   //       client. But in general, it may be better to separate them.
+   //
+   // TODO: Look at
+   // https://www.boost.org/doc/libs/latest/doc/html/boost_asio/example/cpp20/operations/composed_5.cpp
+   //       and fully implement all requirements for asynchronous operations.
+   //
    /**
-    * Submits a new request.
+    * Submits a new request:
+    * <tt>auto [ec, request] = co_await session.submit(url, headers);</tt>
     *
     * Submitting a request means initiating the sending of the request method, path and any headers.
     * It does not mean that all or even any of those are actually transmitted immediately. The same
     * is true if you start an asynchronous write operation on the request object. The request may
     * just be queued for later transmission.
     *
-    * Use \ref client::Request::async_get_response on the request to wait for the response.
+    * Use \ref client::Request::get_response on the request to wait for the response.
     *
     * A session may limit the number of requests in progress. When that limit is reached, this
     * does not wait for a request to finish -- the caller might be the one who has to finish it --
@@ -98,78 +108,32 @@ public:
     *
     * \param target The URL of the request.
     * \param headers The header fields of the request.
-    * \param token The completion token, for a handler of the signature \c Submit.
-    * \return What \p token makes of the operation.
+    * \return The error and the request.
     */
-   //
-   // TODO: There is only a single Session interface for both server and client. This even might
-   //       make sense for HTTP/2, where the server can also (sort of) submit a push promise to the
-   //       client. But in general, it may be better to separate them.
-   //
-   // TODO: Look at
-   // https://www.boost.org/doc/libs/latest/doc/html/boost_asio/example/cpp20/operations/composed_5.cpp
-   //       and fully implement all requirements for asynchronous operations.
-   //
-#if ANYHTTP_ASIO
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Submit) CompletionToken = DefaultCompletionToken>
-   auto async_submit(boost::urls::url target, const Fields& headers = {},
-                     CompletionToken&& token = CompletionToken())
-   {
-      auto executor = boost::asio::get_associated_executor(token, get_executor());
-      return boost::asio::async_initiate<CompletionToken, Submit>(
-         boost::asio::bind_executor(
-            executor,
-            [this](auto&& handler, boost::urls::url url, const Fields& headers) { //
-               async_submit_any(std::move(handler), "POST", std::move(url), headers);
-            }),
-         token, std::move(target), headers);
-   }
+   IoTask<client::Request> submit(boost::urls::url target, Fields headers = {});
 
    /**
-    * Submits a new request with the given \p method. All else is as with the overload above, and
-    * ends the same way: \ref client::Request::async_write_eof() ends the request body, even if
-    * there is none, and \ref client::Request::async_get_response() waits for the response.
+    * \overload
     *
-    * GET and HEAD go out with "Content-Length: 0" unless \p headers already frames a body, so that
-    * HTTP/1.1 does not have to make them chunked, which some servers refuse. With any other method,
-    * a request without framing has a chunked body over HTTP/1.1.
-    *
-    * This is the way to have the body of a response without keeping all of it, as
-    * \ref async_get() does, when a peer may send more than the caller wants to read. What it gets
-    * to send is bounded by flow control, and over HTTP/1.1 by the socket buffers. Releasing the
-    * session ends the rest of it, see the programmer's guide.
+    * With a method: <tt>auto [ec, request] = co_await session.submit("GET", url, headers);</tt>
     *
     * \param method The method of the request.
     * \param target The URL of the request.
     * \param headers The header fields of the request.
-    * \param token The completion token, for a handler of the signature \c Submit.
-    * \return What \p token makes of the operation.
+    * \return The error and the request.
     */
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Submit) CompletionToken = DefaultCompletionToken>
-   auto async_submit(std::string_view method, boost::urls::url target, const Fields& headers = {},
-                     CompletionToken&& token = CompletionToken())
-   {
-      auto executor = boost::asio::get_associated_executor(token, get_executor());
-      return boost::asio::async_initiate<CompletionToken, Submit>(
-         boost::asio::bind_executor(
-            executor,
-            [this](auto&& handler, const std::string& method, boost::urls::url url,
-                   const Fields& headers) { //
-               async_submit_any(std::move(handler), method, std::move(url), headers);
-            }),
-         token, std::string(method), std::move(target), headers);
-   }
-#endif
+   IoTask<client::Request> submit(std::string_view method, boost::urls::url target,
+                                  Fields headers = {});
 
    /**
     * Performs a whole GET request in one operation, and hands back the whole response.
     *
-    * This is the short way through what \ref async_submit() spreads over four steps: it submits
+    * This is the short way through what \ref submit() spreads over four steps: it submits
     * the request, ends its (empty) body, waits for the response and reads all of it into a
     * \c client::Message -- status, header fields and body as a \c std::string:
     *
     * \code
-    *    auto message = co_await session.async_get(url);
+    *    auto [ec, message] = co_await session.get(url);
     *    EXPECT_EQ(message.result_int(), 200);
     *    EXPECT_EQ(message.body(), "Hello, World!");
     * \endcode
@@ -177,12 +141,12 @@ public:
     * The convenience is paid for with memory: the body is buffered in full, however large it
     * turns out to be, as there is no way to look at it before it is complete. Anything that needs
     * the body while it arrives, or to stop reading it at some point, a request body of its own, or
-    * a method other than GET still wants \ref async_submit().
+    * a method other than GET still wants \ref submit().
     *
     * The request goes out with "Content-Length: 0" unless \p headers already frames a body, so
     * that HTTP/1.1 does not have to make it chunked.
     *
-    * Any error along the way completes this operation: the ones \ref async_submit() describes,
+    * Any error along the way completes this operation: the ones \ref submit() describes,
     * \c errors::header_limit for a response header section over
     * \c client::Config::max_header_size, and \c errors::partial_message for a body cut
     * short. The message that comes with an error is empty, and has a status of 0 rather than
@@ -191,28 +155,16 @@ public:
     *
     * \param url The URL of the request.
     * \param headers The header fields of the request.
-    * \param token The completion token, for a handler of the signature \c Get.
-    * \return What \p token makes of the operation.
+    * \return The error and the whole response.
     */
-#if ANYHTTP_ASIO
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Get) CompletionToken = DefaultCompletionToken>
-   auto async_get(boost::urls::url url, const Fields& headers = {},
-                  CompletionToken&& token = CompletionToken())
-   {
-      auto executor = boost::asio::get_associated_executor(token, get_executor());
-      return boost::asio::async_initiate<CompletionToken, Get>(
-         boost::asio::bind_executor(
-            executor,
-            [this](auto&& handler, boost::urls::url url, const Fields& headers) { //
-               async_get_any(std::move(handler), std::move(url), headers);
-            }),
-         token, std::move(url), headers);
-   }
-#endif
+   IoTask<client::Message> get(boost::urls::url url, Fields headers = {});
 
    /**
-    * Ends the connection in an orderly way, and completes once it is closed. Unlike destroying the
-    * session, which is over as fast as possible, this tells the peer that nothing has been lost:
+    * Ends the connection in an orderly way, and is done once it is closed:
+    * <tt>auto [ec] = co_await session.shutdown();</tt>
+    *
+    * Unlike destroying the session, which is over as fast as possible, this tells the peer that
+    * nothing has been lost:
     *
     * - HTTP/2 sends a GOAWAY, and TLS over TCP sends its "close_notify" and waits for the peer's.
     *   Then comes the FIN, and the socket is closed once the peer has sent its own. Each of those
@@ -237,59 +189,14 @@ public:
     * Once the connection has ended, calling this again reports the same, and destroying the
     * session does nothing more.
     *
-    * \param token The completion token, for a handler of the signature \c SessionShutdown.
-    * \return What \p token makes of the operation.
+    * \return The error.
     */
-#if ANYHTTP_ASIO
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(SessionShutdown)
-                CompletionToken = DefaultCompletionToken>
-   auto async_shutdown(CompletionToken&& token = CompletionToken())
-   {
-      auto executor = boost::asio::get_associated_executor(token, get_executor());
-      return boost::asio::async_initiate<CompletionToken, SessionShutdown>(
-         boost::asio::bind_executor(executor,
-                                    [this](auto&& handler) { //
-                                       async_shutdown_any(std::move(handler));
-                                    }),
-         token);
-   }
-#endif
-
-   //
-   // The coroutine spelling of the operations above, which both runtimes have: no completion
-   // token, the result as a tuple, and errors reported, never thrown.
-   //
-
-   /// \c async_submit() as a coroutine:
-   /// <tt>auto [ec, request] = co_await session.submit(url, headers);</tt>
-   /// \param target The URL of the request.
-   /// \param headers The header fields of the request.
-   /// \return The error and the request.
-   IoTask<client::Request> submit(boost::urls::url target, Fields headers = {});
-
-   /// \c async_submit() with a method, as a coroutine:
-   /// <tt>auto [ec, request] = co_await session.submit("GET", url, headers);</tt>
-   /// \param method The method of the request.
-   /// \param target The URL of the request.
-   /// \param headers The header fields of the request.
-   /// \return The error and the request.
-   IoTask<client::Request> submit(std::string_view method, boost::urls::url target,
-                                  Fields headers = {});
-
-   /// \c async_get() as a coroutine: <tt>auto [ec, message] = co_await session.get(url);</tt>
-   /// \param url The URL of the request.
-   /// \param headers The header fields of the request.
-   /// \return The error and the whole response.
-   IoTask<client::Message> get(boost::urls::url url, Fields headers = {});
-
-   /// \c async_shutdown() as a coroutine: <tt>auto [ec] = co_await session.shutdown();</tt>
-   /// \return The error.
    IoTask<> shutdown();
 
    /**
     * The protocol this session speaks, which over TLS the server has a say in: see
     * \c client::Config::protocol. It tells how many requests the session can take at a time, as
-    * HTTP/1.1 takes only one, see \ref async_submit().
+    * HTTP/1.1 takes only one, see \ref submit().
     *
     * \return What it speaks.
     */
@@ -299,12 +206,6 @@ public:
    Executor get_executor() const noexcept;
 
 private:
-#if ANYHTTP_ASIO
-   void async_submit_any(SubmitHandler&& handler, std::string_view method, boost::urls::url url,
-                         const Fields& headers);
-   void async_get_any(GetHandler&& handler, boost::urls::url url, const Fields& headers);
-   void async_shutdown_any(SessionShutdownHandler&& handler);
-#endif
    std::shared_ptr<Impl> impl;
 };
 

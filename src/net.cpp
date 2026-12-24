@@ -1,7 +1,6 @@
 //
-// The network half of the runtime layer, see anyhttp/net.hpp: what both runtimes do the same way,
-// on the native handle, and what a server offers by ALPN. The rest is in asio/net.cpp and
-// corosio/net.cpp.
+// The network half of the runtime layer, see anyhttp/net.hpp: what is done on the native handle,
+// and what a server offers by ALPN. The rest is in corosio/net.cpp.
 //
 
 #include "anyhttp/net.hpp"
@@ -17,16 +16,12 @@
 #include <vector>
 
 // =================================================================================================
-// UDP, the same in both runtimes, see anyhttp/net.hpp.
+// UDP, see anyhttp/net.hpp.
 // =================================================================================================
 
 // The runtime's own namespace, which io:: is part of: a plain "namespace anyhttp::io" here would
 // be a namespace of its own to clang, which does not look through the inline namespace for it.
-#if ANYHTTP_COROSIO
 namespace anyhttp::inline corosio::io
-#else
-namespace anyhttp::inline asio::io
-#endif
 {
 
 error_code bind(UdpSocket& socket, const UdpEndpoint& endpoint) noexcept
@@ -122,17 +117,13 @@ std::optional<IpAddress> bind_address(const std::optional<IpAddress>& local,
    return local;
 }
 
-} // namespace anyhttp::io (in the runtime's namespace)
+} // namespace anyhttp::inline corosio::io
 
 // =================================================================================================
-// TLS, the same in both runtimes, see anyhttp/net.hpp.
+// TLS, see anyhttp/net.hpp.
 // =================================================================================================
 
-#if ANYHTTP_COROSIO
 namespace anyhttp::inline corosio
-#else
-namespace anyhttp::inline asio
-#endif
 {
 
 std::vector<std::string_view> server_alpn(std::span<const Protocol> protocols)
@@ -166,4 +157,4 @@ std::vector<std::string_view> server_alpn(std::span<const Protocol> protocols)
    return names;
 }
 
-} // namespace anyhttp (in the runtime's namespace)
+} // namespace anyhttp::inline corosio

@@ -1,15 +1,13 @@
 #pragma once
 
 //
-// The runtime layer for capy/corosio: coroutines only, capy::task, capy::any_executor,
-// std::stop_token for cancellation. See anyhttp/runtime.hpp for what this is.
-// asio/runtime.hpp defines the same names for Boost.Asio and has their documentation; what
-// is said here is what differs.
+// The runtime layer: capy's coroutines, capy::task and capy::any_executor, with std::stop_token
+// for cancellation. See anyhttp/runtime.hpp for what this is.
 //
-// Threads work as with ASIO: a server with Config::use_strand puts every connection on a capy
-// strand of its own. corosio resumes a coroutine after I/O through the coroutine's executor, so
-// one that runs on a strand stays there. Like ASIO's, an operation may only be cancelled from the
-// strand its caller runs on: a stop callback runs on the thread that requests the stop.
+// Threads: a server with Config::use_strand puts every connection on a capy strand of its own.
+// corosio resumes a coroutine after I/O through the coroutine's executor, so one that runs on a
+// strand stays there. An operation may only be cancelled from the strand its caller runs on: a stop
+// callback runs on the thread that requests the stop.
 //
 
 #include <boost/capy/buffers.hpp>
@@ -57,6 +55,7 @@
 namespace anyhttp::inline corosio
 {
 
+/// \cond internal
 /// The error code of what \p ptr holds, as thrown by the runtime.
 inline std::error_code code(const std::exception_ptr& ptr)
 {
@@ -77,35 +76,62 @@ inline std::error_code code(const std::exception_ptr& ptr)
 }
 
 namespace capy = boost::capy;
+/// \endcond
 
 // =================================================================================================
 
+/// A coroutine, as the runtime runs it.
 template <typename T = void>
 using Task = capy::task<T>;
 
+/// What sessions, streams and their readers and writers run on.
 using Executor = capy::any_executor;
 
-/// corosio has one endpoint type for TCP and UDP alike: an overload set on TcpEndpoint and
-/// UdpEndpoint, which compiles with ASIO, is a redefinition here.
+/// Corosio's IP address, which the API speaks, too.
 using IpAddress = boost::corosio::ip_address;
+
+/// Corosio's endpoint. It has one for TCP and UDP alike, so an overload set on TcpEndpoint and
+/// UdpEndpoint is a redefinition.
 using TcpEndpoint = boost::corosio::endpoint;
+
+/// Corosio's endpoint, the same type as TcpEndpoint.
 using UdpEndpoint = boost::corosio::endpoint;
 
 /// \p address, or the IPv4 address an IPv4-mapped IPv6 one maps. Defined in net.cpp.
 IpAddress normalize(IpAddress address);
 
+/// What every operation reports its outcome with.
 using std::error_code;
 
+/**
+ * What an operation yields: its error first, then what it has to report besides, which
+ * `auto [ec, n] = co_await reader.read_some(buffer);` takes apart. Whether that is meaningful
+ * when there is an error is up to the operation. It is capy's.
+ */
 using capy::results;
 
+/**
+ * An operation, as the coroutine that yields its \c results: `IoTask<size_t>` is
+ * `Task<results<size_t>>`, `IoTask<>` one that reports only its error.
+ */
 template <typename... Ts>
 using IoTask = Task<results<Ts...>>;
 
-/// capy's buffers: the public headers include nothing of Boost.Asio's on COROSIO. The generic and
-/// protocol code still speaks Asio's, and the API converts at its boundary.
+//
+// The buffers are capy's, so that the public headers include nothing of Boost.Asio's. The generic
+// and protocol code still speaks Asio's, and the API converts at its boundary.
+//
+
+/// A read-only buffer, as the API takes what it writes.
 using ConstBuffer = capy::const_buffer;
+
+/// A writable buffer, as the API takes where it reads to.
 using MutableBuffer = capy::mutable_buffer;
 
+/**
+ * A #ConstBuffer or #MutableBuffer of what \p args name: a string, a vector, an array, a pointer
+ * and a size, optionally clamped to a maximum size.
+ */
 template <typename... Args>
 auto make_buffer(Args&&... args) noexcept
    -> decltype(capy::make_buffer(std::forward<Args>(args)...))
@@ -115,21 +141,56 @@ auto make_buffer(Args&&... args) noexcept
 
 // =================================================================================================
 
-/// Portable error conditions, see asio/runtime.hpp.
+/**
+ * Portable error conditions. `ec == errc::broken_pipe` compares by condition, so it matches
+ * whatever category the error was reported in. `make_error_code(errc::broken_pipe)`, called
+ * unqualified and found through ADL, makes a code of the generic category.
+ */
 using errc = std::errc;
 
+/**
+ * The error codes anyhttp reports that are not just an errc. Most of them are part of the API
+ * contract (docs/end-of-body.rst and docs/concurrent-requests.rst). Every other error is made with
+ * `make_error_code(errc::...)`.
+ */
 namespace errors
 {
+/// The end of an incoming body.
+/// \hideinitializer
 inline const error_code eof = capy::error::eof;
+
+/// An incoming body that ended before it was complete: a reset stream, a lost connection.
+/// \hideinitializer
 inline const error_code partial_message = capy::error::stream_truncated;
+
+/// An operation that was cancelled before it completed.
+/// \hideinitializer
 inline const error_code canceled = capy::error::canceled;
+
+/// HTTP/1.1: a request or response that has to wait for an earlier one, see Session.
+/// \hideinitializer
 inline const error_code would_block = std::make_error_code(std::errc::operation_would_block);
+
+/// A connection that can not carry any more requests or responses.
+/// \hideinitializer
 inline const error_code connection_aborted = std::make_error_code(std::errc::connection_aborted);
+
+/// An operation on a Reader or Writer after its implementation has been released.
+/// \hideinitializer
 inline const error_code bad_descriptor = std::make_error_code(std::errc::bad_file_descriptor);
+
+/// An operation that may be in progress only once at a time.
+/// \hideinitializer
 inline const error_code already_started =
    std::make_error_code(std::errc::connection_already_in_progress);
+
+/// A header section larger than Config::max_header_size.
+/// \hideinitializer
 inline const error_code header_limit =
    boost::http::make_error_code(boost::http::error::headers_limit);
+
+/// A connection that ended where a message could have begun: before a response, or between two.
+/// \hideinitializer
 inline const error_code end_of_stream =
    boost::http::make_error_code(boost::http::error::end_of_stream);
 } // namespace errors
@@ -137,8 +198,12 @@ inline const error_code end_of_stream =
 /// What the runtime throws an error_code as.
 using system_error = std::system_error;
 
+/// Throws \p ec, for code that reports errors as exceptions.
+/// \param ec The error.
 [[noreturn]] inline void throw_error(const error_code& ec) { throw std::system_error(ec); }
 
+/// \cond internal
+/// What `errno` holds, for code that calls the operating system itself.
 inline error_code last_error() noexcept { return {errno, std::system_category()}; }
 
 // =================================================================================================
@@ -191,10 +256,14 @@ template <typename Signature>
 class Completion;
 
 /**
- * An operation that has been started and not completed yet, see asio/runtime.hpp. Here,
- * it refers to the state of the awaitable its caller waits on. Invoking it posts the caller's
+ * An operation that has been started and not completed yet, waiting to be completed with a
+ * \p Signature of <tt>void(error_code, ...)</tt>. The protocol backends park these and complete
+ * them from their engines' callbacks.
+ *
+ * It refers to the state of the awaitable its caller waits on. Invoking it posts the caller's
  * resumption, it never resumes it inline -- except while the operation is still being started,
- * see Initiation::await_suspend().
+ * see Initiation::await_suspend(). That is why it may be invoked from inside an engine callback,
+ * or from inside the initiating function.
  *
  * One that is destroyed without having been invoked completes as cancelled, so that nobody waits
  * for it forever.
@@ -244,6 +313,10 @@ private:
    State* state_ = nullptr;
 };
 
+/**
+ * Completes \p handler without doing any I/O. That is invoking it, as a Completion never resumes
+ * its caller inline. A handler that is empty, as one that has been taken back, is dropped.
+ */
 template <typename Handler, typename... Args>
 inline void complete_immediately(Handler&& handler, const Executor&, Args&&... args)
 {
@@ -251,6 +324,11 @@ inline void complete_immediately(Handler&& handler, const Executor&, Args&&... a
       std::move(handler)(std::forward<Args>(args)...);
 }
 
+/**
+ * Completes \p handler from an engine callback, or from a cancellation, which is invoking it as
+ * well: its caller resumes from its executor's queue, after whatever is running now has returned,
+ * so that it can not call back into the engine from inside it.
+ */
 template <typename Handler, typename... Args>
 inline void complete(Handler&& handler, const Executor&, Args&&... args)
 {
@@ -308,7 +386,7 @@ public:
       }
       //
       // An operation that completes while it is being started resumes its caller right away, once
-      // it has returned, as ASIO's awaitables do: by then the stack is the caller's own again,
+      // it has returned, as Asio's awaitables do: by then the stack is the caller's own again,
       // with no engine call on it. Posting instead lets what the operation itself posted run
       // first: HTTP/3's write pass after submit() would then send the response head on its own,
       // before the handler has had a chance to add the body.
@@ -336,24 +414,41 @@ private:
 
 } // namespace detail
 
-/// Starts an operation that completes a \c Completion, and waits for it.
+/**
+ * Starts an operation that completes a <tt>Completion<Signature></tt>, and waits for it, yielding
+ * the completion's arguments as a tuple:
+ *
+ * \code
+ * auto [ec, n] = co_await initiate<ReadSome>([&](Completion<ReadSome> handler) {
+ *    impl.async_read_some(buffer, std::move(handler));
+ * });
+ * \endcode
+ *
+ * The initiating function runs when the operation is awaited, so it may capture by reference.
+ */
 template <typename Signature, typename Init>
 auto initiate(Init&& init)
 {
    return detail::Initiation<Signature, std::decay_t<Init>>(std::forward<Init>(init));
 }
 
-/// A function that returns a `Task<void>`, see asio/runtime.hpp.
+/// \endcond
+
+/**
+ * A function that returns a `Task<void>`, which launch() takes in place of the task itself: usually
+ * a lambda that is a coroutine and captures something.
+ */
 template <typename F>
 concept TaskFunction = requires(std::decay_t<F>& function) {
    { function() } -> std::same_as<Task<void>>;
 };
 
+/// \cond internal
 namespace detail
 {
 /**
  * The task \p function returns, with the function in the frame around it. capy::run_async() takes
- * only a task, where ASIO's co_spawn() takes the function as well, and keeps it.
+ * only a task, where Asio's co_spawn() takes the function as well, and keeps it.
  *
  * Revisit when there is a fix for C++20 / https://github.com/cppalliance/corosio/issues/376
  *
@@ -364,14 +459,21 @@ Task<void> call_and_keep(F function)
    co_await function();
 }
 } // namespace detail
+/// \endcond
 
 /// Starts \p task on \p executor, detached: nobody waits for it, and what it throws is dropped.
+/// \param executor What to run it on.
+/// \param task What to run.
 inline void launch(const Executor& executor, Task<void> task)
 {
    capy::run_async(executor, []() noexcept {}, [](std::exception_ptr) noexcept {})(std::move(task));
 }
 
-/// Starts \p task on \p executor and calls \p on_done with what it threw, if anything.
+/// Starts \p task on \p executor and calls \p on_done with what it threw, if anything, when it
+/// is done: <tt>void(const std::exception_ptr&)</tt>.
+/// \param executor What to run it on.
+/// \param task What to run.
+/// \param on_done What to call when it is done.
 template <typename F>
 inline void launch(const Executor& executor, Task<void> task, F&& on_done)
 {
@@ -386,15 +488,33 @@ inline void launch(const Executor& executor, Task<void> task, F&& on_done)
       })(std::move(task));
 }
 
-/// Calls \p function on \p executor and runs the task it returns, detached. The function is kept
-/// until that task is done, so a lambda may have captures, see asio/runtime.hpp.
+/**
+ * Calls \p function on \p executor and runs the task it returns, detached. The function is kept
+ * until that task is done, so that a lambda may be a coroutine and have captures:
+ *
+ * \code
+ * launch(executor, [client]() -> Task<void> { ... });
+ * \endcode
+ *
+ * Mind that the lambda is passed, not called. A coroutine's frame does not hold the captures of the
+ * lambda it was made from, only refers to them: with <tt>[client]() -> Task<void> { ... }()</tt>,
+ * they are gone once launch() has returned, while the task still runs.
+ *
+ * \param executor What to run it on.
+ * \param function What to call, and to keep.
+ */
 template <TaskFunction F>
 inline void launch(const Executor& executor, F&& function)
 {
    launch(executor, detail::call_and_keep<std::decay_t<F>>(std::forward<F>(function)));
 }
 
-/// The same, and calls \p on_done with what the function or its task threw, if anything.
+/// Calls \p function on \p executor, runs the task it returns, keeping the function until that is
+/// done, and then calls \p on_done with what either threw, if anything:
+/// <tt>void(const std::exception_ptr&)</tt>.
+/// \param executor What to run it on.
+/// \param function What to call, and to keep.
+/// \param on_done What to call when it is done.
 template <TaskFunction F, typename OnDone>
 inline void launch(const Executor& executor, F&& function, OnDone&& on_done)
 {
@@ -402,9 +522,11 @@ inline void launch(const Executor& executor, F&& function, OnDone&& on_done)
           std::forward<OnDone>(on_done));
 }
 
+/// \cond internal
 /**
  * Runs \p task as the operation \p handler stands for. The caller's stop token becomes the task's,
- * so cancelling the caller cancels the task.
+ * so cancelling the caller cancels the task. A task that throws completes it with the error code
+ * of what it threw.
  */
 template <typename... T>
 inline void launch(const Executor& executor, IoTask<T...> task,
@@ -425,9 +547,12 @@ inline void launch(const Executor& executor, IoTask<T...> task,
       })(std::move(task));
 }
 
+/// \endcond
+
 // -------------------------------------------------------------------------------------------------
 
-/// Lets whatever else is ready to run on the caller's executor run first.
+/// \cond internal
+/// What yield_now() returns.
 struct YieldNow
 {
    bool await_ready() const noexcept { return false; }
@@ -439,6 +564,9 @@ struct YieldNow
    void await_resume() const noexcept {}
 };
 
+/// \endcond
+
+/// Lets whatever else is ready to run on the caller's executor run first.
 inline YieldNow yield_now() { return {}; }
 
 /// Calls \p function from \p executor's queue, after whatever is running now has returned.
@@ -464,6 +592,7 @@ inline void dispatch_to(const Executor& executor, F&& function)
    }(std::forward<F>(function)));
 }
 
+/// \cond internal
 namespace detail
 {
 /**
@@ -503,7 +632,7 @@ inline Executor corosio_strand(const Executor& executor)
 
 namespace detail
 {
-/// What when_both() yields: as ASIO's awaitable operator && does.
+/// What when_both() yields: as Asio's awaitable operator && does.
 template <typename A, typename B>
 using both_t = std::conditional_t<std::is_void_v<A>, B,
                                   std::conditional_t<std::is_void_v<B>, A, std::tuple<A, B>>>;
@@ -529,8 +658,17 @@ capy::task<results<>> as_io(Task<T> task, std::optional<value_t<T>>& result)
    co_return results<>{};
 }
 } // namespace detail
+/// \endcond
 
-/// Runs \p a and \p b concurrently, until both are done, see asio/runtime.hpp.
+/**
+ * Runs \p a and \p b concurrently, until both are done, and yields what they return: nothing,
+ * the one value, or both as a tuple. If one of them throws, the other is requested to stop, and
+ * the exception is rethrown once both are done.
+ *
+ * \param a One of the two.
+ * \param b The other one.
+ * \return What to await.
+ */
 template <typename A, typename B>
 Task<detail::both_t<A, B>> when_both(Task<A> a, Task<B> b)
 {
@@ -549,9 +687,14 @@ Task<detail::both_t<A, B>> when_both(Task<A> a, Task<B> b)
 }
 
 /**
- * Runs \p a and \p b concurrently, until one of them succeeds, see asio/runtime.hpp. That
- * is what capy::when_any() does: a child that throws does not win, and when none has won, it
- * rethrows what one of them threw.
+ * Runs \p a and \p b concurrently, until one of them succeeds, which requests the other to stop,
+ * and yields what it returned as a variant, with \c std::monostate for nothing. That is what
+ * capy::when_any() does: one that throws does not succeed, and only when both have thrown is
+ * one of the exceptions rethrown. Waits for the other one to finish all the same.
+ *
+ * \param a One of the two.
+ * \param b The other one.
+ * \return What to await.
  */
 template <typename A, typename B>
 Task<std::variant<detail::value_t<A>, detail::value_t<B>>> when_either(Task<A> a, Task<B> b)
@@ -574,10 +717,22 @@ Task<std::variant<detail::value_t<A>, detail::value_t<B>>> when_either(Task<A> a
 
 // -------------------------------------------------------------------------------------------------
 
-/// A stop request can not be taken back: nothing to reset, see asio/runtime.hpp.
+/**
+ * Lets a coroutine that has been cancelled go on awaiting, to clean up after the cancellation. A
+ * stop request can not be taken back, and nothing a coroutine awaits throws because of one, so
+ * there is nothing to reset: what is awaited for the clean-up has to be shielded().
+ *
+ * \return What to await.
+ */
 inline Task<void> reset_cancellation() { co_return; }
 
-/// Awaits \p task with a stop token of its own, see asio/runtime.hpp.
+/**
+ * Awaits \p task although the caller has been cancelled already: the task runs with a stop token
+ * of its own, as a stop request can not be taken back.
+ *
+ * \param task What to await.
+ * \return What to await instead.
+ */
 template <typename T>
 Task<T> shielded(Task<T> task)
 {
@@ -586,7 +741,14 @@ Task<T> shielded(Task<T> task)
 
 // =================================================================================================
 
-/// The stop token, which tells whether the coroutine has been cancelled, see asio/runtime.hpp.
+/// \cond internal
+
+/**
+ * Tells a coroutine later on whether it has been cancelled, once it has awaited this:
+ * <tt>const auto cancellation = co_await this_cancellation;</tt>, then
+ * <tt>if (cancelled(cancellation))</tt>, which needs nothing awaited. It is the coroutine's stop
+ * token.
+ */
 inline constexpr auto& this_cancellation = capy::this_coro::stop_token;
 
 /// Whether the coroutine that awaited \c this_cancellation for \p token has been cancelled.
@@ -594,7 +756,12 @@ inline bool cancelled(const std::stop_token& token) noexcept { return token.stop
 
 // -------------------------------------------------------------------------------------------------
 
-/// capy's async_event, see asio/runtime.hpp.
+/**
+ * Wakes up the coroutine that waits for it: capy's \c async_event. The event is latched: one that
+ * is set while nobody waits is still set when the next \c wait() comes along, which then does not
+ * wait at all. A loop that waits for more work clears it at its top, before it looks for work, so
+ * that nothing set while it was looking gets lost.
+ */
 class Event
 {
 public:
@@ -609,11 +776,22 @@ private:
 
 // -------------------------------------------------------------------------------------------------
 
-// -------------------------------------------------------------------------------------------------
-
 /**
- * Counts the tasks it has launched, so that they can be joined, see asio/runtime.hpp. The scope's
- * stop request is a \c std::stop_source, whose token every task it runs gets.
+ * Counts the tasks it has launched, so that they can be joined: \c join() completes once every one
+ * of them is through. A task that launch() starts on its own is detached, and nobody can tell when
+ * it is over; a scope is what an object that starts work of its own uses to give its owner a point
+ * at which all of it is over. It is the "counting scope" of P3149, for coroutines.
+ *
+ * The scope has a stop request of its own, a \c std::stop_source, whose token every task it runs
+ * gets: \c request_stop() cancels each of them, as a cancelled caller would, and a task that comes
+ * along after that is cancelled as it starts. Tasks that end by other means, because their owner
+ * closes what they wait on, can be counted by a scope nobody stops.
+ *
+ * A copy is the same scope: it counts, stops and joins the same tasks. The tasks may run on any
+ * executor, and end on any thread, but each of them on a strand when the context runs on several,
+ * as the cancellation is delivered there. \c join() waits on the scope's own executor, which is to
+ * be a strand then, too. Destroying the last copy while tasks are still running leaves them
+ * running, detached.
  */
 class Scope
 {
@@ -650,18 +828,26 @@ public:
          })(std::move(task));
    }
 
-   /// Awaits \p task on the caller's executor, counted, and with the scope's stop token instead of
-   /// the caller's, see asio/runtime.hpp. Rethrows what the task threw.
+   /**
+    * Awaits \p task on the caller's executor, counted, and with the scope's stop token instead of
+    * the caller's: for a task that is part of another one, but has to be stopped when the scope
+    * is, as a request handler that a connection awaits. Rethrows what the task threw.
+    */
    Task<void> run(Task<void> task) { return run(state_, std::move(task)); }
 
    /// Requests every task the scope runs to stop, and those it is going to run from now on.
    void request_stop() { state_->stop.request_stop(); }
 
-   /// Waits until no task is left, on the scope's executor and with no stop token, see
-   /// asio/runtime.hpp. Only one coroutine may join at a time.
+   /**
+    * Waits until no task is left, on the scope's executor. Only one coroutine may join at a time.
+    *
+    * The caller's stop request does not reach the wait: it waits for the end of what has to end,
+    * and returning before that would defeat its purpose. Stopping the tasks is what
+    * \c request_stop() is for.
+    */
    Task<void> join() { return join({*this}); }
 
-   /// Joins each of \p scopes in turn, see asio/runtime.hpp.
+   /// Joins each of \p scopes in turn, as one wait that the caller's stop request does not reach.
    static Task<void> join(std::vector<Scope> scopes)
    {
       for (auto& scope : scopes)
@@ -734,6 +920,8 @@ private:
 
    std::shared_ptr<State> state_;
 };
+
+/// \endcond
 
 // =================================================================================================
 

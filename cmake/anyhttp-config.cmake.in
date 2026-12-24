@@ -5,7 +5,6 @@
 # built, and whatever else goes into the process has to agree with them: one TLS library, one nghttp2
 # and one standard library per process.
 #
-set(anyhttp_API "@ANYHTTP_API@")
 set(anyhttp_TLS_LIBRARY "@TLS_LIBRARY@")
 set(anyhttp_H2_LIBRARY "@H2_LIBRARY@")
 

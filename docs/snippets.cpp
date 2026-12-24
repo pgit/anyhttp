@@ -9,13 +9,7 @@
 #include <anyhttp/server.hpp>
 #include <anyhttp/session.hpp>
 
-#if ANYHTTP_ASIO
-#include <boost/asio/as_tuple.hpp>
-#include <boost/asio/cancel_after.hpp>
-#include <boost/asio/io_context.hpp>
-#else
 #include <boost/corosio/io_context.hpp>
-#endif
 
 #include <array>
 #include <chrono>
@@ -35,11 +29,7 @@ namespace snippets
 using namespace anyhttp;
 using namespace std::chrono_literals;
 
-#if ANYHTTP_ASIO
-using IoContext = boost::asio::io_context;
-#else
 using IoContext = boost::corosio::io_context;
-#endif
 
 // -------------------------------------------------------------------------------------------------
 //
@@ -421,27 +411,10 @@ IoTask<std::string> quic_hello(Executor executor, std::string host, std::string 
 
 // -------------------------------------------------------------------------------------------------
 //
-// The shape of an operation on either runtime, with the types the aliases stand for.
+// The shape of an operation, with the types the aliases stand for.
 //
 
-#if ANYHTTP_ASIO
-// [shape-asio]
-boost::asio::awaitable<std::size_t> read_twice(Reader& reader, boost::asio::mutable_buffer buffer)
-{
-   // The asynchronous operation, with a completion token that reports errors instead of throwing.
-   auto [ec, n] = co_await reader.async_read_some(buffer, boost::asio::as_tuple);
-   if (ec)
-      co_return n;
-
-   // The coroutine around it.
-   boost::asio::awaitable<std::tuple<boost::system::error_code, std::size_t>> next =
-      reader.read_some(buffer + n);
-   auto [next_ec, m] = co_await std::move(next);
-   co_return n + m;
-}
-// [shape-asio-end]
-#else
-// [shape-corosio]
+// [shape]
 boost::capy::task<std::size_t> read_twice(Reader& reader, boost::capy::mutable_buffer buffer)
 {
    // The coroutine, which is all there is.
@@ -455,53 +428,6 @@ boost::capy::task<std::size_t> read_twice(Reader& reader, boost::capy::mutable_b
    auto [next_ec, m] = co_await std::move(next);
    co_return n + m;
 }
-// [shape-corosio-end]
-#endif
-
-// -------------------------------------------------------------------------------------------------
-//
-// What only the ASIO runtime has.
-//
-
-#if ANYHTTP_ASIO
-
-// [token-exception]
-Task<std::string> token_exception(Session& session, boost::urls::url url)
-{
-   auto message = co_await session.async_get(url);
-   co_return std::move(message.body());
-}
-// [token-exception-end]
-
-// [token-tuple]
-Task<std::string> token_tuple(Session& session, boost::urls::url url)
-{
-   auto [ec, message] = co_await session.async_get(url, {}, boost::asio::as_tuple);
-   if (ec)
-      co_return ec.message();
-   co_return std::move(message.body());
-}
-// [token-tuple-end]
-
-// [token-callback]
-void token_callback(Session& session, boost::urls::url url)
-{
-   session.async_get(url, {}, [](error_code ec, client::Message message) {
-      if (!ec)
-         std::println("{}", message.body());
-   });
-}
-// [token-callback-end]
-
-// [cancel-after]
-Task<bool> response_within(client::Request& request, std::chrono::milliseconds limit)
-{
-   auto [ec, response] =
-      co_await request.async_get_response(boost::asio::cancel_after(limit, boost::asio::as_tuple));
-   co_return ec != errc::operation_canceled;
-}
-// [cancel-after-end]
-
-#endif
+// [shape-end]
 
 } // namespace snippets

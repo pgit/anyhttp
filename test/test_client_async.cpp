@@ -21,20 +21,13 @@ INSTANTIATE_TEST_SUITE_P(ClientAsync, ClientAsync, ValuesIn(protocols()), NameGe
 static const error_code end_of_stream = errors::end_of_stream;
 
 /**
- * Cancels \p task after \p timeout, the way each runtime does it: ASIO with cancel_after() on the
- * coroutine spawned for it, COROSIO with a stop request. Yields what the task threw.
+ * Cancels \p task after \p timeout, with a stop request. Yields what the task threw.
  */
 template <typename Rep, typename Period>
 Task<std::exception_ptr> cancel_task_after(std::chrono::duration<Rep, Period> timeout,
                                            Task<void> task)
 {
-#if ANYHTTP_COROSIO
    co_return co_await caught(stop_after(timeout, std::move(task)));
-#else
-   auto [ep] = co_await co_spawn(co_await this_coro::executor, std::move(task),
-                                 cancel_after(timeout, as_tuple));
-   co_return ep;
-#endif
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -128,14 +121,10 @@ TEST_P(ClientAsync, WHEN_get_response_is_detached_THEN_does_not_crash)
 
    clientSession = [this](Session session) -> Task<void> {
       auto request = check(co_await session.submit(url.set_path("echo")));
-#if ANYHTTP_COROSIO
-      // with nobody waiting for it: what a detached completion token is to ASIO
+      // with nobody waiting for it: what a detached completion token is to Asio
       launch(client->get_executor(), [](client::Request request) -> Task<void> {
          std::ignore = co_await request.get_response();
       }(std::move(request)));
-#else
-      request.async_get_response(detached);
-#endif
    };
 }
 
@@ -669,12 +658,7 @@ TEST_P(ClientAsync, WHEN_server_cancels_write_eof_THEN_client_sees_truncated_bod
       // Far more than the peer's receive window, and the client below doesn't read a byte until
       // this is over, so the write is guaranteed to still be in progress when it is cancelled.
       //
-#if ANYHTTP_COROSIO
       auto [ec, written] = co_await stop_after(50ms, response.write_eof(make_buffer(body)));
-#else
-      auto [ec, written] =
-         co_await response.async_write_eof(boost::asio::buffer(body), cancel_after(50ms, as_tuple));
-#endif
       EXPECT_EQ(ec, errc::operation_canceled);
    };
    clientSession = [this](Session session) -> Task<void> {
@@ -826,27 +810,6 @@ TEST_P(ClientAsync, Recursion)
       check(co_await response.read_some(make_buffer(empty)));
       auto s1 = stack_remaining_bytes().value();
       EXPECT_EQ(s0, s1);
-
-#if ANYHTTP_ASIO
-      //
-      // However, ASIO lets the caller choose to be completed inline, by binding an "immediate
-      // executor": then each read runs on top of the one before. The second read is what tells
-      // nesting from a path that merely has more frames, which the first would show as well.
-      //
-      // Not over HTTP/1.1, which reads in a task of its own (launch()) that starts with a post:
-      // its reads never complete immediately, so there is nothing for the binding to choose.
-      //
-      if (GetParam() != Protocol::h1)
-      {
-         auto ex = co_await this_coro::executor;
-         co_await response.async_read_some(buffer(empty), bind_immediate_executor(ex));
-         auto s2 = stack_remaining_bytes().value();
-         co_await response.async_read_some(buffer(empty), bind_immediate_executor(ex));
-         auto s3 = stack_remaining_bytes().value();
-         EXPECT_GT(s1, s2);
-         EXPECT_GT(s2, s3) << "a bound immediate executor does not complete inline";
-      }
-#endif
    };
 }
 
@@ -1089,11 +1052,7 @@ namespace
 IoTask<client::Request> submit_within(Session& session, boost::urls::url url,
                                       std::chrono::milliseconds timeout)
 {
-#if ANYHTTP_COROSIO
    co_return co_await stop_after(timeout, session.submit(std::move(url)));
-#else
-   co_return co_await session.async_submit(std::move(url), {}, cancel_after(timeout, as_tuple));
-#endif
 }
 
 } // namespace

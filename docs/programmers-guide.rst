@@ -20,7 +20,7 @@ Dockerfiles in :src:`.devcontainer` build all of them, and those are the version
 see :doc:`devcontainer`. Whatever else goes into the process has to agree with anyhttp on the
 standard library and the TLS library.
 
-As a subproject, which builds the library and nothing else, on both I/O runtimes:
+As a subproject, which builds the library and nothing else:
 
 .. code-block:: cmake
 
@@ -29,7 +29,7 @@ As a subproject, which builds the library and nothing else, on both I/O runtimes
       GIT_REPOSITORY https://github.com/pgit/anyhttp.git
       GIT_TAG <commit>
       SYSTEM)
-   set(TLS_LIBRARY OpenSSL) # the options of the runtime and the libraries, if the defaults won't do
+   set(H2_LIBRARY nghttp2) # the options of the libraries, if the defaults won't do
    FetchContent_MakeAvailable(anyhttp)
 
    target_link_libraries(my_program PRIVATE anyhttp::anyhttp)
@@ -38,8 +38,8 @@ As a subproject, which builds the library and nothing else, on both I/O runtimes
 default to ``OFF`` that way. To develop against a checkout, set ``FETCHCONTENT_SOURCE_DIR_ANYHTTP``
 to it.
 
-Or installed, which is for the ASIO runtime only: Corosio writes install rules only when it is the
-top-level project, so a library that links it can't be exported.
+Or installed, which installs Capy and Corosio along with it, as Corosio writes install rules only
+when it is the top-level project:
 
 .. code-block:: sh
 
@@ -52,13 +52,15 @@ top-level project, so a library that links it can't be exported.
    find_package(anyhttp 0.0 REQUIRED) # with /opt/anyhttp in CMAKE_PREFIX_PATH
    target_link_libraries(my_program PRIVATE anyhttp::anyhttp)
 
-``anyhttp_API``, ``anyhttp_TLS_LIBRARY`` and ``anyhttp_H2_LIBRARY`` then say what that copy was
-built with. The package has the public headers only, those of the protocol backends stay behind.
-It looks for its dependencies where they were when it was built.
+``anyhttp_TLS_LIBRARY`` and ``anyhttp_H2_LIBRARY`` then say what that copy was built with. The
+package has the public headers only, and those of Capy and Corosio, which they include: those of the
+protocol backends stay behind. It looks for its other dependencies where they were when it was
+built.
 
-A build is on one I/O runtime or the other, ``-DANYHTTP_API=ASIO``, the default, or ``COROSIO``, which
-also takes ``-DTLS_LIBRARY=OpenSSL``. :doc:`io-runtimes` has the difference. Everything below uses
-what both have and builds with either, and what is for ASIO only says so.
+The library is written in `Capy <https://github.com/cppalliance/capy>`__'s coroutines, and does its
+I/O with `Corosio <https://github.com/cppalliance/corosio>`__, on Corosio's event loop or on one of
+`Asio <https://www.boost.org/doc/libs/release/doc/html/boost_asio.html>`__'s: :doc:`io-runtimes`
+has how. Everything below runs on either.
 
 A first server
 --------------
@@ -112,7 +114,7 @@ The whole of a program, which makes one GET and prints what comes back:
 
 A :cpp:class:`client::Client` makes connections, and :cpp:func:`connect() <client::Client::connect>`
 gives each as a :cpp:class:`Session`, which is what requests are submitted on. There is no error to
-catch: like every operation that both runtimes have, these yield a tuple with the error first, and
+catch: like every operation, these yield a tuple with the error first, and
 report what goes wrong instead of throwing it. The library has something to say about it all, too,
 which goes to the default logger of spdlog, see `Logging`_.
 
@@ -328,8 +330,8 @@ have been cut by anyone, and reading it fails with :cpp:var:`errors::partial_mes
 Errors
 ------
 
-What goes wrong is an :cpp:type:`error_code`. Where the two runtimes spell one differently, the
-namespace ``errors::`` names it, see :ref:`the table <io-runtimes-errors>`, and anything else compares
+What goes wrong is an :cpp:type:`error_code`. The codes anyhttp has a name for are in the
+namespace ``errors::``, see :ref:`the list <io-runtimes-errors>`, and anything else compares
 against ``errc::``: ``ec == errc::connection_reset``. The ones that belong to the contract
 of an operation are in its reference and in :doc:`end-of-body` and :doc:`concurrent-requests`.
 
@@ -343,9 +345,9 @@ abort, it also ends the connection, so a handler that means to go on has to catc
 Cancellation
 ------------
 
-How an operation is cancelled depends on the I/O runtime: with a cancellation slot, from a completion
-token, or through the ``std::stop_token`` of the awaiting coroutine. What works in both is racing it
-against something else, with :cpp:func:`when_either`, which cancels the loser:
+An operation is cancelled through the ``std::stop_token`` of the coroutine that awaits it, which
+Capy hands down the chain of coroutines that await one another. The short way to that is racing the
+operation against something else, with :cpp:func:`when_either`, which cancels the loser:
 
 .. literalinclude:: snippets.cpp
    :language: cpp
@@ -367,35 +369,9 @@ A coroutine that has been cancelled and wants to clean up by awaiting something 
 Completion tokens
 -----------------
 
-**ASIO only.** Every operation is also an asynchronous operation of Asio, named ``async_...``, which
-takes any completion token. There is no need for one in a coroutine. Without one, what goes wrong is
-thrown:
-
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [token-exception]
-   :end-before: // [token-exception-end]
-
-With ``as_tuple`` it is reported, the way the coroutine spelling does:
-
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [token-tuple]
-   :end-before: // [token-tuple-end]
-
-A callback is a token as well:
-
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [token-callback]
-   :end-before: // [token-callback-end]
-
-So is ``cancel_after``, which is the short way to a timeout on this runtime:
-
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [cancel-after]
-   :end-before: // [cancel-after-end]
+The operations are coroutines, and take no completion token. A program of Asio's that wants one,
+for a callback, for ``cancel_after`` or to have errors thrown, runs the coroutine as an operation of
+Asio's with ``capy_spawn``, on an event loop of Asio's, see :ref:`io-runtimes-asio`.
 
 Ending a session
 ----------------
@@ -438,9 +414,9 @@ that on the server's own executor, and then let the context run on until it retu
    :start-after: // [stop]
    :end-before: // [stop-end]
 
-A context has to run dry, on both I/O runtimes. What is suspended when it is destroyed mostly gets
-unwound, but not what waits on an object that only comes apart by running, and sessions do. HTTP/2
-and HTTP/3 leak without that drain.
+A context has to run dry, Corosio's as well as Asio's. What is suspended when it is destroyed mostly
+gets unwound, but not what waits on an object that only comes apart by running, and sessions do.
+HTTP/2 and HTTP/3 leak without that drain.
 
 A coroutine that owns the server can wait for that end itself, with :cpp:func:`server::Server::join`.
 It destroys the server, cancels the request handlers that are still running, and completes once every

@@ -140,64 +140,6 @@ TEST(FormatterTest, HttpFieldUserAgent)
 }
 
 // =================================================================================================
-// Test boost::asio::cancellation_type formatter (ASIO only)
-// =================================================================================================
-
-#if ANYHTTP_ASIO
-
-TEST(FormatterTest, CancellationTypeNone)
-{
-   auto ct = boost::asio::cancellation_type::none;
-   auto formatted = std::format("{}", ct);
-   EXPECT_EQ(formatted, "none");
-}
-
-TEST(FormatterTest, CancellationTypeAll)
-{
-   auto ct = boost::asio::cancellation_type::all;
-   auto formatted = std::format("{}", ct);
-   EXPECT_EQ(formatted, "all");
-}
-
-TEST(FormatterTest, CancellationTypeTerminal)
-{
-   auto ct = boost::asio::cancellation_type::terminal;
-   auto formatted = std::format("{}", ct);
-   EXPECT_EQ(formatted, "terminal");
-}
-
-TEST(FormatterTest, CancellationTypePartial)
-{
-   auto ct = boost::asio::cancellation_type::partial;
-   auto formatted = std::format("{}", ct);
-   EXPECT_EQ(formatted, "partial");
-}
-
-TEST(FormatterTest, CancellationTypeTotal)
-{
-   auto ct = boost::asio::cancellation_type::total;
-   auto formatted = std::format("{}", ct);
-   EXPECT_EQ(formatted, "total");
-}
-
-TEST(FormatterTest, CancellationTypeCombined)
-{
-   auto ct = boost::asio::cancellation_type::terminal | boost::asio::cancellation_type::partial;
-   auto formatted = std::format("{}", ct);
-   // The order is: terminal, partial, total
-   EXPECT_EQ(formatted, "terminal|partial");
-}
-
-TEST(FormatterTest, CancellationTypeMultipleCombined)
-{
-   auto ct = boost::asio::cancellation_type::terminal | boost::asio::cancellation_type::total;
-   auto formatted = std::format("{}", ct);
-   EXPECT_EQ(formatted, "terminal|total");
-}
-
-#endif // ANYHTTP_ASIO
-
-// =================================================================================================
 // Test nghttp2_nv formatter
 // =================================================================================================
 

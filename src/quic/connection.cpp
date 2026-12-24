@@ -271,7 +271,6 @@ IoTask<Connection> connect(Executor executor, std::vector<TcpEndpoint> endpoints
                                  std::move(host), std::move(config));
 }
 
-#if ANYHTTP_COROSIO
 IoTask<Connection> connect(bound_io_backend backend, std::string host, std::string port,
                            Config config)
 {
@@ -285,16 +284,6 @@ IoTask<Connection> connect(bound_io_backend backend, std::vector<TcpEndpoint> en
    co_return co_await connect_to(std::move(backend), std::move(endpoints), std::move(host),
                                  std::move(config));
 }
-#endif
-
-#if ANYHTTP_ASIO
-void async_connect_any(Executor executor, std::string host, std::string port, Config config,
-                       ConnectHandler&& handler)
-{
-   auto task = connect(executor, std::move(host), std::move(port), std::move(config));
-   launch(executor, std::move(task), std::move(handler));
-}
-#endif
 
 // =================================================================================================
 

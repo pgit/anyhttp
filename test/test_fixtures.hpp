@@ -2,25 +2,18 @@
 
 //
 // Fixtures and helpers shared by the test_*.cpp files. The fixtures themselves -- Server, Client
-// and ClientAsync -- are runtime-specific, in test_fixtures_asio.hpp and test_fixtures_corosio.hpp.
+// and ClientAsync -- are in test_fixtures_corosio.hpp.
 //
 #include "test_fixtures_common.hpp"
 
 // =================================================================================================
 
-#if ANYHTTP_COROSIO
 #include "test_fixtures_corosio.hpp"
-#else
-#include "test_fixtures_asio.hpp"
-#endif
 
-// =================================================================================================
-// Shared by both runtimes
 // =================================================================================================
 
 /**
- * The value of an operation's result, throwing its error -- what ASIO's default completion token
- * does, for the tests written in the coroutine spelling both runtimes have:
+ * The value of an operation's result, throwing its error:
  * <tt>auto request = check(co_await session.submit(url));</tt>
  */
 template <typename... T>

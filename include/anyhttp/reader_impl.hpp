@@ -31,7 +31,7 @@ public:
 
    //
    // Reads at most one buffer worth of the incoming body. The end of the body is reported the
-   // way ASIO reports it everywhere else: \c boost::asio::error::eof with zero bytes, and again for
+   // way Asio reports it everywhere else: \c boost::asio::error::eof with zero bytes, and again for
    // every further read -- including reads issued after the underlying stream object is long
    // gone. A body that ends before it was supposed to -- a reset stream, a connection that went
    // away mid-message -- is reported as \c http::error::partial_message instead, so the two

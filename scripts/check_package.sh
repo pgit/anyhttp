@@ -8,8 +8,7 @@
 #
 #   install        the build-deploy tree installed and relocated: the programs run from there and
 #                  serve every protocol, and a project compiles and runs against the package
-#   embed-asio     FetchContent, on ASIO and OpenSSL
-#   embed-corosio  FetchContent, on COROSIO, which needs OpenSSL as well
+#   embed          FetchContent
 #
 # Without any, all of them.
 #
@@ -101,8 +100,8 @@ check_install() {
    mv "$work/staging" "$work/moved"
    local prefix=$work/moved
 
-   # nothing of the protocol libraries' headers, and nothing of the other runtime
-   if find "$prefix/include" | grep -E '/(h1|h2|h2v2|h3|quic|corosio)(/|$)|_impl\.hpp$|/net\.hpp$'; then
+   # nothing of the protocol libraries' headers, nor of the socket layer
+   if find "$prefix/include/anyhttp" | grep -E '/(h1|h2|h2v2|h3|quic)(/|$)|_impl\.hpp$|/net\.hpp$'; then
       echo "error: the headers above are not public" >&2
       return 1
    fi
@@ -125,7 +124,7 @@ check_embed() {
    run_consumer "$work/$name"
 }
 
-(($#)) || set -- install embed-asio embed-corosio
+(($#)) || set -- install embed
 
 mkdir -p "$work"
 certificate
@@ -133,8 +132,7 @@ certificate
 for check in "$@"; do
    case $check in
    install) check_install ;;
-   embed-asio) check_embed embed-asio -DTLS_LIBRARY=OpenSSL ;;
-   embed-corosio) check_embed embed-corosio -DANYHTTP_API=COROSIO -DTLS_LIBRARY=OpenSSL ;;
+   embed) check_embed embed ;;
    *)
       sed -n '/^set /q; 3,$p' "$self" | sed 's/^# \{0,1\}//'
       exit 2

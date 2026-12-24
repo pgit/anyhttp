@@ -94,7 +94,7 @@ void NGHttp2Reader<Base>::async_read_some(boost::asio::mutable_buffer buffer,
 {
    //
    // An empty buffer is not a request to read anything: complete right away, without looking at
-   // whether the body has ended or the stream is even still there -- as ASIO does for a
+   // whether the body has ended or the stream is even still there -- as Asio does for a
    // zero-length read.
    //
    if (boost::asio::buffer_size(buffer) == 0)
@@ -420,8 +420,8 @@ void NGHttp2Stream::call_read_handler(boost::asio::const_buffer view)
    // user-provided coroutine. That coroutine is likely to call async_read_some() again,
    // resulting in another call to this function.
    //
-   // This is an expected scenario in ASIO, similar to using dispatch() instead of post()
-   // -- although ASIO also has some countermeasures against recursion I think.
+   // This is an expected scenario in Asio, similar to using dispatch() instead of post()
+   // -- although Asio also has some countermeasures against recursion I think.
    //
    // FIXME: Check if we are not supposed to post() here, anyway!
    //
@@ -532,7 +532,7 @@ void NGHttp2Stream::call_read_handler(boost::asio::const_buffer view)
    }
 
    //
-   // No data left and the peer is done: report the end of the body the way ASIO does everywhere
+   // No data left and the peer is done: report the end of the body the way Asio does everywhere
    // else. Keep reporting it for as long as reads keep being issued -- a handler may re-arm from
    // within, and every read past the end of a body ends the same way.
    //

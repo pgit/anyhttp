@@ -39,7 +39,7 @@ struct Config
     * \c follow_alt_svc: the caller has made that choice.
     *
     * With HTTP/3, an endpoint that does not answer at all takes the idle timeout of 30 seconds
-    * before the next one is tried -- limit that by cancelling \c async_connect().
+    * before the next one is tried -- limit that by cancelling \c connect().
     */
    std::vector<TcpEndpoint> endpoints{};
 
@@ -48,7 +48,7 @@ struct Config
     * whichever family each of the server's endpoints is of. \c "0.0.0.0" is the same for IPv4 only
     * and \c "::" for IPv6 only, and any other address is bound before connecting, IPv4-mapped IPv6
     * ones as IPv4. Only those of the server's endpoints that are of its family are tried, and if
-    * none is, \c async_connect() fails with \c errc::address_family_not_supported. An address
+    * none is, \c connect() fails with \c errc::address_family_not_supported. An address
     * that is not one of this host's fails it with \c errc::address_not_available, and what is not
     * an address at all with \c errc::invalid_argument. The same goes for HTTP/3, see
     * \c quic::Config::local_address.
@@ -76,7 +76,7 @@ struct Config
 
    /**
     * The largest header section of a response the client accepts, in bytes, counted as for
-    * \c server::Config::max_header_size. For a response with more, \c async_get_response() fails
+    * \c server::Config::max_header_size. For a response with more, \c get_response() fails
     * with \c errors::header_limit and the stream is reset -- with HTTP/1.1,
     * which has no streams, the connection can not be used any more.
     */
@@ -89,7 +89,7 @@ struct Config
     * advertised from then on follows this. TCP only -- HTTP/3 goes over UDP.
     *
     * As with \c server::Config::socket_send_buffer_size, this is a testing aid: it bounds how much
-    * \c async_write() can hand to the kernel before it has to wait for the peer, which over
+    * \c write() can hand to the kernel before it has to wait for the peer, which over
     * HTTP/1.1 is the only thing that makes a write block at all. Both ends have to be pinned to
     * bound the pipeline -- the bytes in flight are the client's send buffer plus the server's
     * receive buffer, and whatever the server echoes back fills the other direction too.
@@ -103,7 +103,7 @@ struct Config
     * Whether to take up an HTTP/3 alternative service the server advertises (RFC 7838), as an
     * "Alt-Svc" header field on a response or, over HTTP/2, an ALTSVC frame. QUIC has no in-band
     * upgrade, so this is what an "upgrade" to HTTP/3 comes down to: the connection that learns
-    * about the alternative keeps speaking what it speaks, and the *next* async_connect() goes to
+    * about the alternative keeps speaking what it speaks, and the *next* connect() goes to
     * the advertised endpoint over HTTP/3 instead of using \c protocol.
     *
     * The alternative is remembered for as long as its "ma" parameter says, which is 24 hours
@@ -117,7 +117,7 @@ struct Config
     * The CA certificates to verify the server against over TLS, as a PEM file. Empty uses the
     * default trust store of the TLS library. The server's certificate must be valid for the host of
     * \c url -- also when connecting to an alternative service, as RFC 7838 requires -- or
-    * \c async_connect() fails. Read on every connect, so a replaced file takes effect with the
+    * \c connect() fails. Read on every connect, so a replaced file takes effect with the
     * next connection.
     */
    std::string tls_ca_file;
@@ -144,7 +144,7 @@ struct Config
  *
  * The status line and header fields are a plain \c boost::http::response, with nothing of anyhttp
  * left in them -- \c status_int(), \c reason(), \c value_or(), iteration -- and the body comes
- * with it. That is what \c Session::async_get() hands back. Its version is HTTP/1.1 whatever the
+ * with it. That is what \c Session::get() hands back. Its version is HTTP/1.1 whatever the
  * protocol was: HTTP/2 and HTTP/3 have no version on the wire, and a response has nowhere else to
  * put one.
  */
@@ -207,7 +207,7 @@ private:
  * A request that has been submitted, as a handle: a \ref Writer for its body, and the way to its
  * response. It can be moved but not copied.
  *
- * The body is ended with \ref Writer::async_write_eof, which does no harm where there is none.
+ * The body is ended with \ref Writer::write_eof, which does no harm where there is none.
  * What releasing a request before that means, or before asking for its response, is on the page on
  * concurrent requests.
  */
@@ -229,12 +229,13 @@ public:
    void reset() noexcept;
 
 public:
-   /// The completion signature of \c async_get_response: the error and the response.
+   /// The completion signature of \c get_response: the error and the response.
    using GetResponse = void(error_code, Response);
    using GetResponseHandler = Completion<GetResponse>;
 
    /**
-    * Waits for the response to this request, until its header has been received.
+    * Waits for the response to this request, until its header has been received:
+    * <tt>auto [ec, response] = co_await request.get_response();</tt>
     *
     * With HTTP/1.1, responses arrive in the order the requests were sent, one after the other.
     * Getting the response to a request whose predecessors' responses have not been read to their
@@ -243,40 +244,18 @@ public:
     * its end, or its request was released without asking for it -- getting any later response
     * fails with \c errors::connection_aborted. See the page on concurrent requests.
     *
-    * \param token The completion token, for a handler of the signature \c GetResponse.
-    * \return What \p token makes of the operation.
+    * \return The error and the response.
     */
-#if ANYHTTP_ASIO
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(GetResponse) CompletionToken = DefaultCompletionToken>
-   auto async_get_response(CompletionToken&& token = CompletionToken())
-   {
-      auto executor = boost::asio::get_associated_executor(token, get_executor());
-      return boost::asio::async_initiate<CompletionToken, GetResponse>(
-         boost::asio::bind_executor(executor,
-                                    [this](auto&& handler) { //
-                                       async_get_response_any(std::move(handler));
-                                    }),
-         token);
-   }
-#endif
-
-   /// \c async_get_response() as a coroutine:
-   /// <tt>auto [ec, response] = co_await request.get_response();</tt>
-   /// \return The error and the response.
    IoTask<Response> get_response();
 
 private:
-#if ANYHTTP_ASIO
-   void async_get_response_any(GetResponseHandler&& handler);
-#endif
-
    /// Hides Writer::pimpl(), narrowing it to the implementation this handle was built from.
    Impl& pimpl() const noexcept;
 };
 
 // =================================================================================================
 
-/// The completion signature of \c Client::async_connect: the error and the session.
+/// The completion signature of \c Client::connect: the error and the session.
 using Connect = void(error_code, Session);
 using ConnectHandler = Completion<Connect>;
 
@@ -299,13 +278,11 @@ public:
    /// \param config What it connects to, and how.
    Client(Executor executor, Config config);
 
-#if ANYHTTP_COROSIO
    /// A client on the event loop of \p backend, which makes its sockets and timers. The one that
    /// takes an executor is on corosio's.
    /// \param backend What the client and its sessions run on.
    /// \param config What it connects to, and how.
    Client(bound_io_backend backend, Config config);
-#endif
 
    /// The executor type, for what looks for one.
    using executor_type = Executor;
@@ -314,36 +291,18 @@ public:
    executor_type get_executor() const noexcept;
 
    /**
-    * Connect to configured peer and establish a new session.
+    * Connects to the configured peer and establishes a new session:
+    * <tt>auto [ec, session] = co_await client.connect();</tt>
     *
-    * This operation supports 'terminal' cancellation. When cancellation is requested, it may
-    * take some time to be executed. This is because the async resolver eventually calls
-    * \c getaddrinfo(), which is a blocking system call. This is done from a separate thread,
-    * so the users executor is not blocked, but this still means that the operation cannot be
-    * interrupted.
+    * A stop request cancels it. That may take some time while the name is being resolved, as the
+    * resolver calls \c getaddrinfo(), which is a blocking system call. That is done on a thread
+    * of its own, so the caller's executor is not blocked, but it cannot be interrupted.
     *
-    * \param token The completion token, for a handler of the signature \c Connect.
-    * \return What \p token makes of the operation.
+    * \return The error and the session.
     */
-#if ANYHTTP_ASIO
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Connect) CompletionToken = DefaultCompletionToken>
-   auto async_connect(CompletionToken&& token = CompletionToken())
-   {
-      auto executor = boost::asio::get_associated_executor(token, get_executor());
-      return boost::asio::async_initiate<CompletionToken, Connect>( //
-         bind_executor(executor, [&](auto&& handler) { async_connect_any(std::move(handler)); }),
-         token);
-   }
-#endif
-
-   /// \c async_connect() as a coroutine: <tt>auto [ec, session] = co_await client.connect();</tt>
-   /// \return The error and the session.
    IoTask<Session> connect();
 
 private:
-#if ANYHTTP_ASIO
-   void async_connect_any(ConnectHandler&& handler);
-#endif
    std::shared_ptr<Impl> impl;
 };
 

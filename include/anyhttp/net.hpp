@@ -5,12 +5,12 @@
 // resolution, TLS over TCP, what the sessions need from the stream they run on, and UDP sockets.
 // Addresses and endpoints are the runtime's own, see anyhttp/runtime.hpp.
 //
-// Each runtime defines, in asio/net.hpp or corosio/net.hpp (documented in asio/net.hpp):
+// corosio/net.hpp defines:
 //
 //    Types        TcpSocket, TcpAcceptor, TlsContext, TlsStream, UdpSocket,
 //                 ANYHTTP_SERVER_STREAMS(X), ANYHTTP_CLIENT_STREAMS(X)
 //    I/O          io::read_some(), io::write(), io::peek(), io::receive(), io::wait_readable(),
-//                 in Asio's buffers on both runtimes
+//                 in Asio's buffers
 //    Streams      SocketStream, stream_traits<>, get_socket(), is_tls(), io::shutdown(),
 //                 io::cancel(), io::close(), io::remote_endpoint(), io::session_stream(),
 //                 async_teardown()
@@ -23,23 +23,19 @@
 //    UDP          io::make_udp_socket(), io::open(), io::cancel(), io::close()
 //    Threads      Signal, a wake-up that may be sent from any thread
 //
-// Declared and documented here, the same for both runtimes:
+// Declared and documented here:
 //
 //    Streams      io::drain()
 //    TLS          server_alpn() (defined once, in src/net.cpp)
 //    Addresses    io::make_address(), SocketAddress, io::to_sockaddr(), io::from_sockaddr()
-//                 (defined by each runtime, in src/asio/net.cpp and src/corosio/net.cpp)
+//                 (defined in src/corosio/net.cpp)
 //    UDP          io::bind(), io::bind_to_device(), io::connect(), io::local_endpoint(),
 //                 io::set_option(), io::send() (defined once, in src/net.cpp, on the native handle)
 //
 
 #include "anyhttp/common.hpp"
 
-#if ANYHTTP_COROSIO
 #include "anyhttp/corosio/net.hpp"
-#else
-#include "anyhttp/asio/net.hpp"
-#endif
 
 #include <boost/asio/buffer.hpp>
 
@@ -57,11 +53,7 @@
 
 // The runtime's own namespace, which io:: is part of: a plain "namespace anyhttp::io" here would
 // be a namespace of its own to clang, which does not look through the inline namespace for it.
-#if ANYHTTP_COROSIO
 namespace anyhttp::inline corosio::io
-#else
-namespace anyhttp::inline asio::io
-#endif
 {
 
 /**
@@ -103,7 +95,7 @@ Task<size_t> drain(Stream& stream, std::weak_ptr<const void> owner, const IoBack
    const auto cancellation = co_await this_cancellation;
    for (;;)
    {
-      if (cancelled(cancellation)) // the caller's, which ASIO would throw at the next co_await
+      if (cancelled(cancellation)) // the caller's
          break;
       if (auto [ec] = co_await io::wait_readable(socket); ec)
          break;
@@ -119,8 +111,8 @@ Task<size_t> drain(Stream& stream, std::weak_ptr<const void> owner, const IoBack
 }
 
 //
-// Addresses and endpoints, as far as the runtimes differ in them. Declared here, and defined by
-// each runtime in src/asio/net.cpp and src/corosio/net.cpp.
+// Addresses and endpoints, as far as they are corosio's. Declared here, and defined in
+// src/corosio/net.cpp.
 //
 
 /// Parses the IPv4 or IPv6 address \p text. What fails is in \p ec.
@@ -137,7 +129,7 @@ inline IpAddress make_address(std::string_view text)
 }
 
 //
-// What both runtimes do the same way with addresses, defined in src/net.cpp.
+// What is done with addresses on the native handle, defined in src/net.cpp.
 //
 
 /**
@@ -173,9 +165,9 @@ SocketAddress to_sockaddr(const UdpEndpoint& endpoint) noexcept;
 std::optional<UdpEndpoint> from_sockaddr(const sockaddr* address, socklen_t size) noexcept;
 
 //
-// What the HTTP/3 backend does with its UdpSocket the same way in both runtimes, on the native
-// handle: neither runtime has every socket option it needs, and it sends and receives with
-// sendmsg() and recvmsg() anyway.
+// What the HTTP/3 backend does with its UdpSocket on the native handle: the io_backend does not
+// have every socket option it needs, and it sends and receives with sendmsg() and recvmsg()
+// anyway.
 //
 
 /// Binds \p socket to \p endpoint.
@@ -200,13 +192,9 @@ error_code set_option(UdpSocket& socket, int level, int name, int value) noexcep
 /// that is errc::operation_would_block.
 error_code send(UdpSocket& socket, boost::asio::const_buffer buffer) noexcept;
 
-} // namespace anyhttp::io (in the runtime's namespace)
+} // namespace anyhttp::inline corosio::io
 
-#if ANYHTTP_COROSIO
 namespace anyhttp::inline corosio
-#else
-namespace anyhttp::inline asio
-#endif
 {
 
 /**
@@ -217,4 +205,4 @@ namespace anyhttp::inline asio
  */
 std::vector<std::string_view> server_alpn(std::span<const Protocol> protocols);
 
-} // namespace anyhttp (in the runtime's namespace)
+} // namespace anyhttp::inline corosio

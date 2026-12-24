@@ -5,10 +5,6 @@
 #                but the C runtime that they link dynamically is copied next to them.
 #   Development  the library, its public headers and a CMake package, for find_package(anyhttp).
 #
-# The Development component is ASIO only: corosio writes install rules only when it is the top-level
-# project, so a target that links it can't be exported. COROSIO is for FetchContent, which needs none
-# of this, and its programs install all the same, as corosio links statically.
-#
 include(CMakePackageConfigHelpers)
 
 # --------------------------------------------------------------------------------------------------
@@ -45,34 +41,30 @@ install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
 
 # --------------------------------------------------------------------------------------------------
 
-if (ANYHTTP_COROSIO)
-    return()
-endif()
-
 set(anyhttp_cmake_dir ${CMAKE_INSTALL_LIBDIR}/cmake/anyhttp)
 
 #
 # Boost.HTTP's core is a library of its own, see cmake/http.cmake, and its headers come along: Fields
-# is its container. So does capy, which it is written against: both are FetchContent'd, and a
-# subproject added EXCLUDE_FROM_ALL installs nothing of its own, so they are part of this package,
-# as anyhttp::http and anyhttp::capy.
+# is its container. So do capy, which it is written against, and corosio with its TLS stream, which
+# anyhttp runs on: all of them are FetchContent'd, and a subproject added EXCLUDE_FROM_ALL installs
+# nothing of its own, so they are part of this package, as anyhttp::http, anyhttp::capy,
+# anyhttp::corosio and anyhttp::corosio_openssl.
 #
-install(TARGETS anyhttp anyhttp_http boost_capy
+install(TARGETS anyhttp anyhttp_http boost_capy boost_corosio boost_corosio_openssl
     EXPORT anyhttp-targets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 #
-# The public headers only. The protocol backends and the socket layer behind net.hpp stay out, which
-# is what keeps nghttp2, ngtcp2 and nghttp3 from being compile-time dependencies of anyone who uses
-# the library. scripts/check_package.sh compiles each header on its own against the installed tree,
+# The public headers only, the bridge to Asio in ext/asio/ included. The protocol backends and the
+# socket layer behind net.hpp stay out, which is what keeps nghttp2, ngtcp2 and nghttp3 from being
+# compile-time dependencies of anyone who uses the library. scripts/check_package.sh compiles each header on its own against the installed tree,
 # so one of them including something left out here fails there.
 #
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/anyhttp
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT Development
     FILES_MATCHING PATTERN "*.hpp"
-    PATTERN "corosio" EXCLUDE
     PATTERN "detail" EXCLUDE
     PATTERN "h1" EXCLUDE
     PATTERN "h2" EXCLUDE
@@ -82,6 +74,7 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/anyhttp
     PATTERN "net.hpp" EXCLUDE
     PATTERN "*_impl.hpp" EXCLUDE)
 install(DIRECTORY ${http_SOURCE_DIR}/include/boost ${capy_SOURCE_DIR}/include/boost
+    ${corosio_SOURCE_DIR}/include/boost
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT Development
     FILES_MATCHING PATTERN "*.hpp")
 install(FILES ${PROJECT_BINARY_DIR}/include/anyhttp/config.hpp

@@ -5,9 +5,7 @@ Made from the comments in the public headers. :doc:`programmers-guide` is the pl
 says how these go together.
 
 Everything is in the namespace ``anyhttp``, with what is for one side in ``anyhttp::client``,
-``anyhttp::server`` and ``anyhttp::quic``. This shows the headers of an ASIO build: on COROSIO, there
-are no operations with completion tokens, and the types are the other column of
-:ref:`the table <io-runtimes-vocabulary>`.
+``anyhttp::server`` and ``anyhttp::quic``.
 
 Client
 ------
@@ -111,8 +109,6 @@ Plain QUIC streams
 
 .. doxygenfunction:: anyhttp::quic::connect(Executor executor, std::vector<TcpEndpoint> endpoints, std::string host, Config config)
 
-.. doxygenfunction:: anyhttp::quic::async_connect
-
 .. doxygenstruct:: anyhttp::quic::Config
    :members:
 
@@ -146,110 +142,50 @@ The runtime
 
    #include <anyhttp/runtime.hpp>
 
-What the interface is written in. The names are the same on both I/O runtimes, and what each
-stands for is the runtime's own, given here for both, as in :ref:`the table <io-runtimes-vocabulary>`.
+What the interface is written in: Capy's coroutines and buffers, Corosio's addresses, and
+``std::error_code``. :doc:`io-runtimes` says how they run on an event loop of Asio's as well.
 
 Types
 ^^^^^
 
-.. cpp:type:: template <typename T = void> anyhttp::Task
+.. doxygentypedef:: anyhttp::Task
 
-   A coroutine, as the runtime runs it.
-
-   :ASIO: ``boost::asio::awaitable<T>``
-   :COROSIO: ``boost::capy::task<T>``
-
-.. cpp:type:: template <typename... Ts> anyhttp::IoTask
-
-   An operation, as the coroutine that yields its :cpp:type:`results`: ``IoTask<size_t>`` is
-   ``Task<results<size_t>>``, ``IoTask<>`` one that reports only its error.
-
-   :ASIO: ``boost::asio::awaitable<std::tuple<error_code, Ts...>>``
-   :COROSIO: ``boost::capy::task<boost::capy::results<Ts...>>``
+.. doxygentypedef:: anyhttp::IoTask
 
 .. cpp:type:: template <typename... Ts> anyhttp::results
 
    What an operation yields: its error first, then what it has to report besides, which
    ``auto [ec, n] = co_await reader.read_some(buffer);`` takes apart. Whether that is meaningful
-   when there is an error is up to the operation.
-
-   :ASIO: ``std::tuple<error_code, Ts...>``
-   :COROSIO: ``boost::capy::results<Ts...>``, which is ``std::tuple<std::error_code, Ts...>``
+   when there is an error is up to the operation. It is ``boost::capy::results<Ts...>``, which is
+   ``std::tuple<std::error_code, Ts...>``.
 
 .. cpp:type:: anyhttp::error_code
 
-   What every operation reports its outcome with.
+   What every operation reports its outcome with: ``std::error_code``.
 
-   :ASIO: ``boost::system::error_code``
-   :COROSIO: ``std::error_code``
+.. doxygentypedef:: anyhttp::system_error
 
-.. cpp:type:: anyhttp::system_error
+.. doxygentypedef:: anyhttp::Executor
 
-   What the runtime throws an :cpp:type:`error_code` as.
+.. doxygentypedef:: anyhttp::IpAddress
 
-   :ASIO: ``boost::system::system_error``
-   :COROSIO: ``std::system_error``
+.. doxygentypedef:: anyhttp::TcpEndpoint
 
-.. cpp:type:: anyhttp::Executor
+.. doxygentypedef:: anyhttp::UdpEndpoint
 
-   What sessions, streams and their readers and writers run on.
+.. doxygentypedef:: anyhttp::ConstBuffer
 
-   :ASIO: ``boost::asio::any_io_executor``
-   :COROSIO: ``boost::capy::any_executor``
+.. doxygentypedef:: anyhttp::MutableBuffer
 
-.. cpp:type:: anyhttp::IpAddress
-
-   The runtime's own IP address, which the API speaks, too.
-
-   :ASIO: ``boost::asio::ip::address``
-   :COROSIO: ``boost::corosio::ip_address``
-
-.. cpp:type:: anyhttp::TcpEndpoint
-
-   The runtime's own TCP endpoint.
-
-   :ASIO: ``boost::asio::ip::tcp::endpoint``
-   :COROSIO: ``boost::corosio::endpoint``
-
-.. cpp:type:: anyhttp::UdpEndpoint
-
-   The runtime's own UDP endpoint.
-
-   :ASIO: ``boost::asio::ip::udp::endpoint``
-   :COROSIO: ``boost::corosio::endpoint``, the same type as :cpp:type:`TcpEndpoint`
-
-.. cpp:type:: anyhttp::ConstBuffer
-
-   A read-only buffer, as the API takes what it writes.
-
-   :ASIO: ``boost::asio::const_buffer``
-   :COROSIO: ``boost::capy::const_buffer``
-
-.. cpp:type:: anyhttp::MutableBuffer
-
-   A writable buffer, as the API takes where it reads to. It converts to a :cpp:type:`ConstBuffer`.
-
-   :ASIO: ``boost::asio::mutable_buffer``
-   :COROSIO: ``boost::capy::mutable_buffer``
-
-.. cpp:function:: template <typename... Args> auto anyhttp::make_buffer(Args&&... args) noexcept
-
-   A :cpp:type:`ConstBuffer` or :cpp:type:`MutableBuffer` of what ``args`` name: a string, a vector,
-   an array, a pointer and a size, optionally clamped to a maximum size. Code that has to compile on
-   both runtimes makes its buffers with this.
-
-   :ASIO: ``boost::asio::buffer()``
-   :COROSIO: ``boost::capy::make_buffer()``
-
-.. doxygentypedef:: anyhttp::DefaultCompletionToken
+.. doxygenfunction:: anyhttp::make_buffer
 
 .. doxygenfunction:: anyhttp::throw_error
 
 Errors
 ^^^^^^
 
-The codes anyhttp reports where the two runtimes spell them differently. Anything else compares
-against ``errc::``, which is ``boost::system::errc`` on ASIO and ``std::errc`` on COROSIO.
+The codes anyhttp reports that are not just an ``errc::``. Anything else compares against
+``errc::``, which is ``std::errc``.
 
 .. doxygenvariable:: anyhttp::errors::eof
 

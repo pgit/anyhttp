@@ -25,10 +25,7 @@
 
 namespace bp = boost::process::v2;
 
-#if ANYHTTP_COROSIO
-// test_fixtures.hpp brings these in for ASIO; the child processes need Boost.Asio either way
-#include "anyhttp/asio/formatter.hpp"
-
+// the child processes need Boost.Asio
 #include <boost/asio/as_tuple.hpp>
 #include <boost/asio/bind_executor.hpp>
 #include <boost/asio/co_spawn.hpp>
@@ -43,7 +40,6 @@ namespace bp = boost::process::v2;
 #include <thread>
 using namespace boost::asio;
 using namespace boost::asio::experimental::awaitable_operators;
-#endif
 
 // https://github.com/curl/curl/issues/10634 --> use custom built curl
 #define CURL_PATH "/usr/local/bin/curl"
@@ -55,10 +51,9 @@ using namespace boost::asio::experimental::awaitable_operators;
 class External : public Server
 {
 protected:
-#if ANYHTTP_COROSIO
    //
-   // Boost.Process needs Boost.Asio, so with COROSIO the child processes run on an io_context of
-   // their own, on a thread of their own, next to the server's boost::corosio::io_context.
+   // Boost.Process needs Boost.Asio, so the child processes run on an io_context of their own, on
+   // a thread of their own, next to the server's boost::corosio::io_context.
    //
    void SetUp() override
    {
@@ -71,7 +66,6 @@ protected:
       work_.reset();
       processes_thread_.join();
    }
-#endif
 
    /// Stops the server, posted to its executor.
    void stop_server()
@@ -123,7 +117,7 @@ protected:
       {
          std::println("{}: {}", prefix, ec.code().message());
          if (cs.cancelled() != cancellation_type::none)
-            std::println("{}: CANCELLED ({})", prefix, cs.cancelled());
+            std::println("{}: CANCELLED ({})", prefix, static_cast<unsigned>(cs.cancelled()));
 
          for (auto line : split_lines(buffer))
             print(line);
@@ -211,14 +205,10 @@ protected:
       return spawn(CURL_PATH, std::move(args));
    }
 
-#if ANYHTTP_COROSIO
    io_context processes_;
    executor_work_guard<io_context::executor_type> work_{processes_.get_executor()};
    std::jthread processes_thread_;
    any_io_executor strand{make_strand(processes_.get_executor())};
-#else
-   any_io_executor strand{make_strand(context.get_executor())};
-#endif
    std::filesystem::path testFile{"CMakeLists.txt"};
    std::filesystem::path dataFile{"test/data/64kminus1"}; // posted by h2load, one file per request
    std::atomic<int> numSpawned = 0;
@@ -393,21 +383,6 @@ TEST_P(ExternalTLS, h2load) { h2load(100, 4, 3); }
 // its own strand. For HTTP/3 this is the regression test for concurrent access to a single
 // ngtcp2_conn, which used to crash right away.
 //
-#if ANYHTTP_ASIO // there is only one thread with COROSIO
-class ExternalTLSThreaded : public ExternalTLS
-{
-protected:
-   size_t threads() const override { return 8; }
-};
-
-INSTANTIATE_TEST_SUITE_P(ExternalTLSThreaded, ExternalTLSThreaded,
-                         ::testing::Values(anyhttp::Protocol::h1, // HTTP/1.1
-                                           anyhttp::Protocol::h2, // HTTP/2
-                                           anyhttp::Protocol::h3), // HTTP/3 (QUIC)
-                         NameGenerator);
-
-TEST_P(ExternalTLSThreaded, h2load) { h2load(1000, 8, 5); }
-#endif
 
 // =================================================================================================
 

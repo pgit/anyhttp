@@ -10,18 +10,14 @@ Everything is asynchronous and written with C++20 coroutines. Every operation is
 (`read_some`, `write`, `write_eof`, `submit`, `get_response`, `connect`, `get`) that yields a
 tuple and reports errors instead of throwing.
 
-There are two I/O runtimes, chosen at configure time with `-DANYHTTP_API=`:
-
-* **ASIO** (default), on Boost.Asio: every operation is also an ASIO asynchronous operation
-  (`async_x(..., token)`) and takes any completion token, adhering to its [async model].
-* **COROSIO**, on [capy](https://github.com/cppalliance/capy) and
-  [corosio](https://github.com/cppalliance/corosio): coroutines only.
-
-Both runtimes build the same library sources and tests; code that belongs to one of them is guarded
-with `ANYHTTP_ASIO` / `ANYHTTP_COROSIO` (exactly one is 1, from the generated `anyhttp/config.hpp`)
-and lives in `asio/` or `corosio/`, under both `include/anyhttp/` and `src/`. Generic code reaches
-the runtime only through `anyhttp/runtime.hpp`, `anyhttp/net.hpp` and `anyhttp/formatter.hpp`, and
-includes nothing else from Boost.Asio but `<boost/asio/buffer.hpp>`.
+The I/O runtime is [Corosio](https://github.com/cppalliance/corosio), on the coroutines of
+[Capy](https://github.com/cppalliance/capy). It runs on Corosio's event loop, or on one of Asio's
+through the header-only bridge in `include/anyhttp/ext/asio/`, whose `capy_spawn` also runs an
+operation with any completion token of Asio's. Runtime code lives in `corosio/`, under both
+`include/anyhttp/` and `src/`. Generic code reaches the runtime only through
+`anyhttp/runtime.hpp`, `anyhttp/net.hpp` and `anyhttp/formatter.hpp`, and includes nothing else
+from Boost.Asio but `<boost/asio/buffer.hpp>`. The public headers include nothing of Asio, but for
+`ext/asio/`.
 
 Each protocol has a directory of its own, again under both `include/anyhttp/` and `src/`: `h1/`
 (Boost.HTTP), `h2/` (nghttp2), `quic/` (ngtcp2) and `h3/` (nghttp3, on top of `quic/`). Only files in
@@ -33,7 +29,8 @@ functions `snake_case`, members `foo_`. Commit subjects are prefixed `fix:`, `re
 `chore:`, `style:`, `test:`, or with the protocol (`h1:`, `h2:`, `h3:`).
 
 Builds are out-of-source, one tree per configuration (`build/` Debug, `build-release/` Release,
-`build-corosio/` the COROSIO runtime, plus sanitizer trees); `scripts/configure.sh` sets them up.
+`build-on-asio/` the tests on Asio's event loop, plus sanitizer trees); `scripts/configure.sh` sets
+them up.
 Run the tests from the repository root -- they load TLS material through relative paths -- and
 prefer `gtest-parallel build/test/test_all`.
 
@@ -42,4 +39,3 @@ read it before changing anything about request/response semantics.
 [CLAUDE.md](../../CLAUDE.md) covers working in the tree in detail -- the build trees and their
 options, how to run and filter the tests, the sanitizer recipes, the source layout and the traps.
 
-[async model]: https://think-async.com/Asio/boost_asio_1_30_2/doc/html/boost_asio/overview/model.html

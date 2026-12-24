@@ -2,11 +2,7 @@
 
 #include "anyhttp/config.hpp"
 
-#if ANYHTTP_COROSIO
 #include "anyhttp/corosio/formatter.hpp"
-#else
-#include "anyhttp/asio/formatter.hpp"
-#endif
 
 #include <boost/core/detail/string_view.hpp>
 #include <boost/http/field.hpp>

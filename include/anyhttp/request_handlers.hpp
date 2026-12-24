@@ -51,7 +51,7 @@ Task<std::string> read(Reader& reader);
 //
 // Reads and discards whatever is left of an incoming body, and returns how much that was.
 //
-// This is the plain shape of an ASIO read loop against the anyhttp reader interface: read until
+// This is the plain shape of an Asio read loop against the anyhttp reader interface: read until
 // EOF, and let anything else -- a reset stream, a connection that went away mid-body -- come out
 // as an exception.
 //

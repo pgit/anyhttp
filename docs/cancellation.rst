@@ -18,12 +18,13 @@ cancellation:
 Cancelling
 ----------
 
-On ASIO, an operation is cancelled through the cancellation slot of its completion token, which is
-what ``cancel_after`` and ``||`` use. On COROSIO, it is cancelled through the ``std::stop_token`` of
-the coroutine that awaits it. :cpp:func:`when_either` works on both, see :doc:`programmers-guide`.
+An operation is cancelled through the ``std::stop_token`` of the coroutine that awaits it, which
+:cpp:func:`when_either` requests a stop on for the loser, see :doc:`programmers-guide`. There is one
+kind of cancellation.
 
-There is one kind of cancellation. On ASIO, that is a request with ``cancellation_type::terminal``,
-the one ``cancel_after`` sends, and ``||`` sends it as well. A request for ``partial`` or ``total``
+A program of Asio's that runs an operation with ``capy_spawn`` cancels it through the cancellation
+slot of its completion token, as ``cancel_after`` and ``||`` do: ``capy_spawn`` turns a request
+with ``cancellation_type::terminal`` into a stop request. A request for ``partial`` or ``total``
 alone is ignored, which is what Asio asks of an operation that cannot promise what those stand for.
 
 What a cancelled operation promises
@@ -36,7 +37,7 @@ What a cancelled operation promises
    finished already, in which case it reports how it finished.
 3. A read reports the bytes it has delivered, a write **how many bytes of its buffer it has taken**.
    Those are no longer the caller's: what is left to write starts after them, at ``buffer + n``
-   (``buffer += n`` with capy's buffers, see :doc:`io-runtimes`).
+   (``buffer += n`` with Capy's buffers, see :doc:`io-runtimes`).
    Bytes taken need not have reached the peer, as some protocols copy them first.
 4. The buffer of the operation has to stay valid until it completes, cancelled or not. Once it has
    completed, nothing refers to it any more.
@@ -89,8 +90,8 @@ protocol stack yet, it is taken back with the write, and if it had been, ending 
 the idempotent re-end of :doc:`end-of-body`. Either way, ``write_eof(buffer + n)`` is right.
 
 This needs the ``n`` of the cancelled write. :cpp:func:`when_either` does not hand back the result
-of the operation it cancels, so for a write that is to be drained, cancel it through its own token
-on ASIO, ``cancel_after`` for a time limit, and with a stop token of its own on COROSIO.
+of the operation it cancels, so for a write that is to be drained, cancel it with a stop token of
+its own.
 
 A drain can wait for the peer just like the write before it, so it is where a time limit belongs.
 Cancelling the drain is cancellation again: it completes right away, and if the message is broken
@@ -114,5 +115,4 @@ or session completes with an error. The coroutine that drives the connection end
 wait for that, join the session instead, see :cpp:func:`Session::join`.
 
 A join is not cancelled by its caller: it waits for the end of what it has stopped already, and
-returning before that would defeat its purpose. On ASIO, a coroutine that has been cancelled throws
-from everything it awaits, a join included, until it awaits :cpp:func:`reset_cancellation`.
+returning before that would defeat its purpose.

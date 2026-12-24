@@ -1,10 +1,9 @@
 #pragma once
 
 //
-// The fixtures of test_fixtures.hpp for the COROSIO runtime, on a boost::corosio::io_context.
-// test_fixtures_asio.hpp has the same names and members, in the same order. MULTITHREADED (defined
-// here, or on the compiler's command line) runs the tests on several threads, with a strand per
-// connection.
+// The fixtures of test_fixtures.hpp, on a boost::corosio::io_context, or on Asio's with
+// ANYHTTP_TEST_ASIO_LOOP. MULTITHREADED (defined here, or on the compiler's command line) runs the
+// tests on several threads, with a strand per connection.
 //
 #include "test_fixtures_common.hpp"
 
@@ -50,7 +49,7 @@ using IoContext = boost::corosio::io_context;
 // =================================================================================================
 
 /**
- * COROSIO's spelling of ASIO's cancel_after(): awaits \p task, which is requested to stop after
+ * What Asio's cancel_after() is to Asio: awaits \p task, which is requested to stop after
  * \p timeout. The request reaches only the task, not the coroutine that awaits it.
  *
  * The task and the timer are siblings in when_all(), which stops the others when one returns an
@@ -84,7 +83,7 @@ Task<T> stop_after(std::chrono::duration<Rep, Period> timeout, Task<T> task)
 // #define MULTITHREADED
 
 //
-// Server fixture with some default request handlers, see test_fixtures_asio.hpp.
+// Server fixture with some default request handlers.
 //
 class Server : public testing::TestWithParam<anyhttp::Protocol>
 {

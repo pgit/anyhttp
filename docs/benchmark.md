@@ -30,43 +30,43 @@ never against a number in this file.
 scripts/bench.sh [-D seconds | -n requests] [-c clients] [-m streams] [-M depth] [-t threads] [-i] [-p port] [-u path] [-P] [-2] [-B] [-N] [-v]
 ```
 
-It builds and starts the server of `build-openssl-release/` (ASIO) and `build-corosio-release/`
-(COROSIO) one after the other, configuring a missing tree with `scripts/configure.sh`, runs h2load
-over HTTP/1.1, HTTP/2 and HTTP/3 against each, and prints a table of req/s, each row's req/s
-relative to the ASIO row of its protocol (`rel`), MB/s, failures and median/p99 latency.
-A row names what it measures in three columns: the server program (`anyhttp` or `nghttpd`), its
-I/O runtime (`asio`, `corosio`; `libev` for nghttpd) and the protocol implementation
-(`boost.http` for HTTP/1.1, `nghttp2` or `nghttp2v2` for HTTP/2, `ngtcp2+nghttp3` for HTTP/3), so
-that runtime and implementation are never folded into one name.
-Both trees use OpenSSL, because COROSIO has to; `build-release/` is ASIO on AWS-LC, which is
-faster on its own (see [TLS library](#tls-library-aws-lc-vs-openssl)) and would skew the
-comparison.
+It builds and starts the server of `build-release/`, configuring a missing tree with
+`scripts/configure.sh`, runs h2load over HTTP/1.1, HTTP/2 and HTTP/3 against it, and prints a table
+of req/s, each row's req/s relative to the `build-release/` row of its protocol (`rel`), MB/s,
+failures and median/p99 latency. A row names what it measures in three columns: the server program
+(`anyhttp` or `nghttpd`), its event loop (`corosio`; `libev` for nghttpd) and the protocol
+implementation (`boost.http` for HTTP/1.1, `nghttp2` or `nghttp2v2` for HTTP/2, `ngtcp2+nghttp3`
+for HTTP/3), so that loop and implementation are never folded into one name.
 
-nghttpd, if it is on the PATH, adds an HTTP/2 row and its ratio to ASIO as a reference: the same
+Until the ASIO runtime was removed, it compared the servers of the two runtimes, both on OpenSSL:
+the sections below that name ASIO and COROSIO are from then, and the trees they name are gone.
+
+nghttpd, if it is on the PATH, adds an HTTP/2 row and its ratio to anyhttp as a reference: the same
 nghttp2 and OpenSSL without anyhttp around them. It serves files from a document root that matches
 the server program on `/` ("Hello, World!") and `/test/*`; other paths are 404s there and show up
 as failed. With `-t N` it runs N workers, each an event loop to which the accepting thread hands
 connections round robin, which is closer to `-i` than to a shared context.
 
-`-2` adds the trees over nghttp2 version 2 as two more HTTP/2 rows: `build-h2v2-release/` (ASIO)
-and `build-corosio-h2v2-release/` (COROSIO), both on OpenSSL, implementation `nghttp2v2`, so that
-the HTTP/2 library is the only difference from the `nghttp2` row of the same runtime. With them
+`-2` adds the tree over nghttp2 version 2 as one more HTTP/2 row: `build-h2v2-release/`,
+implementation `nghttp2v2`, so that the HTTP/2 library is the only difference from the `nghttp2`
+row. With it
 comes `nghttpd-v2`, version 2's own nghttpd, as their reference: one more `nghttpd` row, with
 implementation `nghttp2v2`. The devcontainer installs it next to version 1's nghttpd
 (`.devcontainer/base/Dockerfile`).
 
-On a terminal the runtimes are in colour (asio blue, corosio orange, nghttpd grey), and so are the
-implementations and the ratios that differ from ASIO by more than 5%; `NO_COLOR` turns that off.
+On a terminal the event loops are in colour (corosio orange, nghttpd grey), and so are the
+implementations and the ratios that differ from anyhttp's by more than 5%; `NO_COLOR` turns that
+off.
 
 | option | meaning |
 |---|---|
-| `-t N` | the servers run on N threads, h2load gets as many (up to the clients) |
+| `-t N` | the server runs on N threads, h2load gets as many (up to the clients) |
 | `-i` | with `-t`: one I/O context and one server per thread instead of one shared context, see below |
 | `-M N` | h1 pipelining depth, default 1 (no pipelining), see below |
 | `-P` | plaintext HTTP/1.1 and HTTP/2 (prior knowledge), no HTTP/3 |
-| `-2` | also the nghttp2 version 2 builds and nghttpd-v2, for HTTP/2 |
+| `-2` | also the nghttp2 version 2 build and nghttpd-v2, for HTTP/2 |
 | `-u path` | request path, default `/` ("Hello, World!", nothing else) |
-| `-n` | don't build first |
+| `-B` | don't build first |
 | `-N` | leave out nghttpd and nghttpd-v2 |
 | `-v` | print the command line that starts each server |
 

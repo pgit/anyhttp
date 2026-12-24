@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 #
-# Runs h2load against the standalone server of the ASIO and the COROSIO release builds, over
-# HTTP/1.1, HTTP/2 and HTTP/3 (all TLS), and prints a summary table. Each row names the server
-# program, its I/O runtime and the protocol implementation: Boost.HTTP for HTTP/1.1, nghttp2 (or
-# nghttp2v2) for HTTP/2, ngtcp2+nghttp3 for HTTP/3. Both builds use OpenSSL, as
-# COROSIO has to, so that the TLS library is not part of the comparison: build-openssl-release/
-# is the ASIO one (build-release/ is ASIO on AWS-LC).
+# Runs h2load against the standalone server of the release build, build-release/, over HTTP/1.1,
+# HTTP/2 and HTTP/3 (all TLS), and prints a summary table. Each row names the server program, its
+# event loop and the protocol implementation: Boost.HTTP for HTTP/1.1, nghttp2 (or nghttp2v2) for
+# HTTP/2, ngtcp2+nghttp3 for HTTP/3. The server runs on Corosio's event loop, with OpenSSL.
 #
 # nghttpd, if it is on the PATH, runs the HTTP/2 rows as a reference: the same nghttp2, on OpenSSL
 # as well, serving files. Its document root has "Hello, World!" for / and the repo's test/ for
@@ -13,17 +11,16 @@
 # gets as many workers, an event loop each, to which its accepting thread hands the connections
 # round robin -- closer to -i than to one shared context.
 #
-# With -2 the builds over nghttp2 version 2, the rewrite, run an HTTP/2 row each as well:
-# build-h2v2-release/ (ASIO) and build-corosio-h2v2-release/ (COROSIO), both on OpenSSL again, so
-# that the HTTP/2 library is all that differs from the nghttp2 row of the same runtime. Only
-# HTTP/2 -- their HTTP/1.1 and HTTP/3 are the same backends as the other rows'. nghttpd-v2, the
+# With -2 the build over nghttp2 version 2, the rewrite, runs an HTTP/2 row as well:
+# build-h2v2-release/, so that the HTTP/2 library is all that differs from the nghttp2 row. Only
+# HTTP/2 -- its HTTP/1.1 and HTTP/3 are the same backends as the other rows'. nghttpd-v2, the
 # nghttpd of nghttp2 version 2, if it is on the PATH, then runs as their reference, the way nghttpd
 # does for version 1. The container has none: build it from nghttp2-v2 with --enable-app
 # --program-suffix=-v2, and install only src/'s nghttpd (make -C src install-binPROGRAMS
 # bin_PROGRAMS=nghttpd), as 'make install' overwrites version 1's man pages.
 #
-# On a terminal the runtimes and implementations are in colour, asio blue, corosio orange and
-# nghttpd grey, and so are the ratios (rel) that differ from asio by more than 5%, green or red.
+# On a terminal the event loops and implementations are in colour, corosio orange and nghttpd
+# grey, and so are the ratios (rel) that differ from build-release/ by more than 5%, green or red.
 # NO_COLOR turns that off.
 #
 # Usage: scripts/bench.sh [-D seconds | -n requests] [-c clients] [-m streams] [-M depth] [-t threads] [-i]
@@ -41,7 +38,7 @@
 #   -p  port (default 18080)
 #   -u  request path (default /)
 #   -P  plaintext: HTTP/1.1 and HTTP/2 (prior knowledge) without TLS; no HTTP/3
-#   -2  also run the nghttp2 version 2 builds and nghttpd-v2, for HTTP/2
+#   -2  also run the nghttp2 version 2 build and nghttpd-v2, for HTTP/2
 #   -B  don't build the servers first (otherwise a missing tree is configured with
 #       scripts/configure.sh)
 #   -N  leave out nghttpd and nghttpd-v2
@@ -103,22 +100,19 @@ cd "$root"
 
 # A server here is one build, or nghttpd of nghttp2 version 1 or 2 (the program of that name on the
 # PATH): what it is made of is in the columns of the table.
-declare -A trees=([asio]=build-openssl-release [corosio]=build-corosio-release
-   [asio-h2v2]=build-h2v2-release [corosio-h2v2]=build-corosio-h2v2-release)
-declare -A program=([asio]=anyhttp [corosio]=anyhttp [asio-h2v2]=anyhttp [corosio-h2v2]=anyhttp
-   [nghttpd]=nghttpd [nghttpd-v2]=nghttpd)
-declare -A runtime=([asio]=asio [corosio]=corosio [asio-h2v2]=asio [corosio-h2v2]=corosio
-   [nghttpd]=libev [nghttpd-v2]=libev)
-declare -A impl=([h1]=boost.http [h2]=nghttp2 [h3]=ngtcp2+nghttp3 [asio-h2v2,h2]=nghttp2v2
-   [corosio-h2v2,h2]=nghttp2v2 [nghttpd-v2,h2]=nghttp2v2)
+declare -A trees=([anyhttp]=build-release [anyhttp-h2v2]=build-h2v2-release)
+declare -A program=([anyhttp]=anyhttp [anyhttp-h2v2]=anyhttp [nghttpd]=nghttpd [nghttpd-v2]=nghttpd)
+declare -A runtime=([anyhttp]=corosio [anyhttp-h2v2]=corosio [nghttpd]=libev [nghttpd-v2]=libev)
+declare -A impl=([h1]=boost.http [h2]=nghttp2 [h3]=ngtcp2+nghttp3 [anyhttp-h2v2,h2]=nghttp2v2
+   [nghttpd-v2,h2]=nghttp2v2)
 
 # Prints the implementation of protocol $2 in server $1
 impl_of() {
    if [[ -v impl[$1,$2] ]]; then echo "${impl[$1,$2]}"; else echo "${impl[$2]}"; fi
 }
 
-# SGR colours (256-colour palette) of the runtimes, of nghttpd, and of the implementations
-declare -A color=([asio]='38;5;33' [corosio]='38;5;208' [libev]='38;5;245' [nghttpd]='38;5;245'
+# SGR colours (256-colour palette) of the event loops, of nghttpd, and of the implementations
+declare -A color=([corosio]='38;5;208' [libev]='38;5;245' [nghttpd]='38;5;245'
    [boost.http]='38;5;141' [nghttp2]='38;5;37' [nghttp2v2]='38;5;44' [ngtcp2+nghttp3]='38;5;170'
    [better]='38;5;70' [worse]='38;5;160')
 color_out=0 color_err=0
@@ -139,7 +133,7 @@ paint() {
    fi
 }
 
-# Prints the columns that tell the servers apart: the program and runtime of server $2 and its
+# Prints the columns that tell the servers apart: the program and event loop of server $2 and its
 # implementation of protocol $3, in colour if $1 is 1
 columns() {
    paint "$1" 8 "${program[$2]}"
@@ -150,8 +144,8 @@ columns() {
 }
 protocols=(h1 h2 h3)
 [[ $scheme == http ]] && protocols=(h1 h2)
-servers=(asio corosio)
-((h2v2)) && servers+=(asio-h2v2 corosio-h2v2)
+servers=(anyhttp)
+((h2v2)) && servers+=(anyhttp-h2v2)
 if ((nghttpd)); then
    references=(nghttpd)
    ((h2v2)) && references+=(nghttpd-v2)
@@ -269,7 +263,7 @@ declare -A results
 for server in "${servers[@]}"; do
    start_server "$server"
    for proto in "${protocols[@]}"; do
-      # nghttpd serves HTTP/2 only, and the h2v2 builds differ from the others only in HTTP/2
+      # nghttpd serves HTTP/2 only, and the h2v2 build differs from the other only in HTTP/2
       [[ $server == @(nghttpd*|*-h2v2) && $proto != h2 ]] && continue
       args=("${measure[@]}" -c "$clients" -m "$streams" -t "$h2load_threads")
       case $proto in
@@ -295,13 +289,13 @@ measured="-D ${duration}s"
 echo "h2load $measured -c $clients -m $streams -t $h2load_threads (h1: -m $pipeline)," \
    "$scheme://127.0.0.1:$port$path, server threads: $threads${independent:+ (independent)}"
 echo
-# rel is req/s relative to the asio build's of the same protocol, its own 1.00 included
+# rel is req/s relative to build-release/'s of the same protocol, its own 1.00 included
 row='%-5s %-8s %-8s %-15s %12s %5s %11s %10s %7s %9s %9s\n'
-printf "$row" proto server runtime impl req/s rel MB/s succeeded failed median p99
+printf "$row" proto server loop impl req/s rel MB/s succeeded failed median p99
 printf "$row" ----- -------- -------- --------------- ------------ ----- ----------- ---------- \
    ------- --------- ---------
 for proto in "${protocols[@]}"; do
-   a=$(cut -d' ' -f1 <<<"${results[asio,$proto]:--}")
+   a=$(cut -d' ' -f1 <<<"${results[anyhttp,$proto]:--}")
    for server in "${servers[@]}"; do
       [[ -v results[$server,$proto] ]] || continue
       read -r rps mbs ok failed median p99 <<<"${results[$server,$proto]}"

@@ -43,16 +43,6 @@ static IoTask<Response> no_request() { co_return std::tuple{errors::bad_descript
 
 IoTask<Response> Request::get_response() { return *this ? pimpl().get_response() : no_request(); }
 
-#if ANYHTTP_ASIO
-void Request::async_get_response_any(Request::GetResponseHandler&& handler)
-{
-   if (*this)
-      pimpl().async_get_response(std::move(handler));
-   else
-      std::move(handler)(errors::bad_descriptor, Response{nullptr});
-}
-#endif
-
 // =================================================================================================
 
 /// An empty handle, as released by reset().
@@ -92,12 +82,10 @@ Client::Client(Executor executor, Config config)
 {
 }
 
-#if ANYHTTP_COROSIO
 Client::Client(bound_io_backend backend, Config config)
    : impl(std::make_unique<Client::Impl>(std::move(backend), std::move(config)))
 {
 }
-#endif
 
 Client::Client(Client&&) noexcept = default;
 Client& Client::operator=(Client&& other) noexcept = default;
@@ -117,13 +105,6 @@ IoTask<Session> Client::connect()
       co_return std::tuple{ex.code(), Session{}};
    }
 }
-
-#if ANYHTTP_ASIO
-void Client::async_connect_any(ConnectHandler&& handler)
-{
-   impl->async_connect(std::move(handler));
-}
-#endif
 
 Executor Client::get_executor() const noexcept { return impl->get_executor(); }
 

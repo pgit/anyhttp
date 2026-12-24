@@ -93,7 +93,7 @@ struct Config
     * to from then on; it can be shared with other servers and clients, of this process or another.
     * The library does not look at \c SSLKEYLOGFILE itself, the \c server program does.
     *
-    * Not over TCP with the COROSIO I/O runtime, whose TLS stream does not expose its TLS library:
+    * Not over TCP, as corosio's TLS stream does not expose its TLS library:
     * the server logs a warning and serves without, HTTP/3 does log.
     */
    std::string tls_keylog_file{};
@@ -132,7 +132,7 @@ struct Config
     * How many requests a client may have in progress at once on one connection, announced to it as
     * SETTINGS_MAX_CONCURRENT_STREAMS over HTTP/2 and as the limit on bidirectional streams over
     * HTTP/3. A client that has reached it is refused the next request rather than kept waiting for
-    * a stream: Session::async_submit() fails with \c would_block, the way HTTP/1.1 does with its
+    * a stream: Session::submit() fails with \c would_block, the way HTTP/1.1 does with its
     * limit of one, see the page on concurrent requests.
     *
     * HTTP/1.1 has no use for this: one request at a time is what the protocol gives it.
@@ -261,7 +261,7 @@ private:
 // -------------------------------------------------------------------------------------------------
 
 /**
- * The response to a request as a handler gets it, as a handle: \ref async_submit for its header,
+ * The response to a request as a handler gets it, as a handle: \ref submit for its header,
  * and a \ref Writer for its body. It can be moved but not copied.
  */
 class Response : public Writer
@@ -280,40 +280,16 @@ public:
 
 public:
    /**
-    * Sends the response header, which opens the body for writing.
+    * Sends the response header, which opens the body for writing:
+    * <tt>auto [ec] = co_await response.submit(200, {});</tt>
     *
     * \param status_code The status code of the response.
     * \param headers The header fields of the response.
-    * \param token The completion token, for a handler of the signature \c Status.
-    * \return What \p token makes of the operation.
+    * \return The error.
     */
-#if ANYHTTP_ASIO
-   template <BOOST_ASIO_COMPLETION_TOKEN_FOR(Status) CompletionToken = DefaultCompletionToken>
-   auto async_submit(unsigned int status_code, const Fields& headers,
-                     CompletionToken&& token = CompletionToken())
-   {
-      // binding the executor lets tokens that need one -- cancel_after's timer -- find it here
-      return boost::asio::async_initiate<CompletionToken, Status>(
-         boost::asio::bind_executor(boost::asio::get_associated_executor(token, get_executor()),
-                                    [this](StatusHandler handler, unsigned int status_code,
-                                           const Fields& headers) { //
-                                       async_submit_any(std::move(handler), status_code, headers);
-                                    }),
-         token, status_code, headers);
-   }
-#endif
-
-   /// \c async_submit() as a coroutine: <tt>auto [ec] = co_await response.submit(200, {});</tt>
-   /// \param status_code The status code of the response.
-   /// \param headers The header fields of the response.
-   /// \return The error.
    IoTask<> submit(unsigned int status_code, Fields headers);
 
 private:
-#if ANYHTTP_ASIO
-   void async_submit_any(StatusHandler&& handler, unsigned int status_code, const Fields& headers);
-#endif
-
    /// Hides Writer::pimpl(), narrowing it to the implementation this handle was built from.
    Impl& pimpl() const noexcept;
 };
@@ -346,14 +322,12 @@ public:
    /// \throws std::exception for a certificate that can't be read or a port that is taken.
    Server(Executor executor, Config config);
 
-#if ANYHTTP_COROSIO
    /// Starts listening on the event loop of \p backend, which makes its sockets and timers. The one
    /// that takes an executor is on corosio's.
    /// \param backend What the server and its connections run on.
    /// \param config Where it listens, and how it serves.
    /// \throws std::exception for a certificate that can't be read or a port that is taken.
    Server(bound_io_backend backend, Config config);
-#endif
 
    /// The executor type, for what looks for one.
    using executor_type = Executor;

@@ -7,10 +7,9 @@ OUTPUT_DIRECTORY       = @CMAKE_CURRENT_BINARY_DIR@/doxygen
 STRIP_FROM_PATH        = @PROJECT_SOURCE_DIR@/include
 
 #
-# The public interface, and nothing else. The comments on the vocabulary of the two runtimes are in
-# asio/runtime.hpp, and corosio/runtime.hpp has the same names in the same order -- io-runtimes.rst
-# has the table of what they map to. What these headers have for the library's own use is between
-# \cond and \endcond.
+# The public interface, and nothing else: the runtime's vocabulary is in corosio/runtime.hpp, and
+# delay() in corosio/timer.hpp. What these headers have for the library's own use is between \cond
+# and \endcond.
 #
 INPUT                  = @PROJECT_SOURCE_DIR@/include/anyhttp/common.hpp \
                          @PROJECT_SOURCE_DIR@/include/anyhttp/reader.hpp \
@@ -20,9 +19,10 @@ INPUT                  = @PROJECT_SOURCE_DIR@/include/anyhttp/common.hpp \
                          @PROJECT_SOURCE_DIR@/include/anyhttp/server.hpp \
                          @PROJECT_SOURCE_DIR@/include/anyhttp/quic.hpp \
                          @PROJECT_SOURCE_DIR@/include/anyhttp/alt_svc.hpp \
-                         @PROJECT_SOURCE_DIR@/include/anyhttp/asio/runtime.hpp
+                         @PROJECT_SOURCE_DIR@/include/anyhttp/corosio/runtime.hpp \
+                         @PROJECT_SOURCE_DIR@/include/anyhttp/corosio/timer.hpp
 
-# the plumbing that the handles and the operations with completion tokens are built from
+# the plumbing that the handles and their operations are built from
 EXCLUDE_SYMBOLS        = Impl \
                          ReadSomeHandler WriteSome WriteSomeHandler WriteHandler StatusHandler \
                          SubmitHandler GetHandler SessionShutdownHandler \
@@ -30,21 +30,14 @@ EXCLUDE_SYMBOLS        = Impl \
 
 # the first sentence of a comment is its summary, there is no need to say so with \brief
 JAVADOC_AUTOBRIEF      = YES
-ALIASES                = "runtimes{2}=\verbatim embed:rst^^:ASIO: ``\1``^^:COROSIO: ``\2``^^\endverbatim"
 
-# Doxygen does not compile anything, so what a compiler would get from config.hpp and from Asio's
-# headers is said here -- which is also why the reference takes neither Boost nor a configured
-# runtime, and comes out the same from a tree of either runtime
-MACRO_EXPANSION        = YES
-EXPAND_ONLY_PREDEF     = YES
-PREDEFINED             = ANYHTTP_ASIO=1 \
-                         ANYHTTP_COROSIO=0 \
-                         "BOOST_ASIO_COMPLETION_TOKEN_FOR(x)=typename"
+# Doxygen does not compile anything, so the reference takes neither Boost nor a configured tree
 SEARCH_INCLUDES        = NO
 
-# The runtime's vocabulary is in the inline namespace anyhttp::asio, or anyhttp::corosio, so that
-# the two runtimes do not link together. The API names it as anyhttp's, and so does the reference.
-INPUT_FILTER           = "sed -e 's/^namespace anyhttp::inline asio$/namespace anyhttp/'"
+# The runtime's vocabulary is in the inline namespace anyhttp::corosio, so that a program does not
+# link it with that of an older build on ASIO. The API names it as anyhttp's, and so does the
+# reference.
+INPUT_FILTER           = "sed -e 's/^namespace anyhttp::inline corosio$/namespace anyhttp/'"
 
 # what is not documented is not finished
 QUIET                  = YES

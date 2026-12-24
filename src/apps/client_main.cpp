@@ -7,11 +7,7 @@
 #include "anyhttp/request_handlers.hpp" // for drain()
 #include "anyhttp/session.hpp"
 
-#if ANYHTTP_COROSIO
 #include <boost/corosio/io_context.hpp>
-#else
-#include <boost/asio/io_context.hpp>
-#endif
 
 #include <cstdlib>
 #include <print>
@@ -19,11 +15,7 @@
 
 using namespace anyhttp;
 
-#if ANYHTTP_COROSIO
 using IoContext = boost::corosio::io_context;
-#else
-using IoContext = boost::asio::io_context;
-#endif
 
 static Task<void> send(client::Request& request, std::string_view body)
 {

@@ -40,9 +40,12 @@ ngtcp2 and nghttp3 from being compile-time dependencies of anyone who uses anyht
    * - ``h3/``
      - HTTP/3
      - nghttp3, and ``quic/``
-   * - ``asio/``, ``corosio/``
+   * - ``corosio/``
      - the runtime, see :doc:`io-runtimes`
-     - Asio, or Corosio and Capy
+     - Corosio and Capy
+   * - ``ext/asio/``
+     - Asio's event loop under the runtime, header-only
+     - Asio
 
 Generic code (``server_impl.*``, ``client_impl.*``) reaches a backend only through
 ``h1/backend.hpp``, ``h2/backend.hpp``, ``quic/backend.hpp`` and ``h3/backend.hpp``, and the runtime

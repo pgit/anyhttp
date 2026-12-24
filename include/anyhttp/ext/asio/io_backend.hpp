@@ -10,11 +10,6 @@
 //
 #pragma once
 
-// The bridge is for the COROSIO build, whose runtime it adapts Asio to: on ASIO, this is empty.
-#include "anyhttp/config.hpp"
-
-#if ANYHTTP_COROSIO
-
 #include "anyhttp/ext/asio/executor.hpp"
 #include "anyhttp/ext/asio/use_capy.hpp"
 #include "anyhttp/io_backend.hpp"
@@ -485,5 +480,3 @@ inline void asio_context_service::provide_backend(const boost::asio::any_io_exec
 /// @endcond
 
 } // namespace anyhttp::inline corosio
-
-#endif // ANYHTTP_COROSIO
