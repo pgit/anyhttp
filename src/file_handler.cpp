@@ -1,7 +1,7 @@
 #include "anyhttp/file_handler.hpp"
 
 #include "anyhttp/formatter.hpp" // IWYU pragma: keep
-#include "anyhttp/request_handlers.hpp" // for drain()
+#include "anyhttp/request_handlers.hpp" // for try_receive()
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -322,16 +322,10 @@ FileCache g_cache;
 namespace anyhttp
 {
 
-Task<void> serve_file(server::Request request, server::Response response, fs::path root,
-                      std::string prefix)
+/// Sends the file that \p request asks for, or the error, without touching the request's body.
+static Task<void> send_file(const server::Request& request, server::Response& response,
+                            const fs::path& root, const std::string& prefix)
 {
-   //
-   // Read the request body to EOF before responding. A GET normally carries none, but HTTP/1.1
-   // has to close the connection when a handler leaves the request unparsed, which would
-   // truncate the response we are about to write.
-   //
-   co_await drain(request);
-
    const std::string path = request.url().path();
    const auto entry = g_cache.get(path, prefix, root);
    if (!entry)
@@ -363,6 +357,23 @@ Task<void> serve_file(server::Request request, server::Response response, fs::pa
    // at all, is then simply an empty buffer and ends the same way.
    //
    std::ignore = co_await response.write_eof(make_buffer(file.bytes()));
+}
+
+Task<void> serve_file(server::Request request, server::Response response, fs::path root,
+                      std::string prefix)
+{
+   //
+   // The response does not depend on the request's body, so it does not wait for the end of it: a
+   // client may leave its side of the stream open until it has seen the response.
+   //
+   co_await send_file(request, response, root, prefix);
+
+   //
+   // Read the body to its end all the same. A GET normally carries none, but HTTP/1.1 has to close
+   // the connection when a handler leaves the request unread. The response is out by now, so a
+   // client that goes away instead of ending its request is not an error.
+   //
+   std::ignore = co_await try_receive(request);
 }
 
 } // namespace anyhttp

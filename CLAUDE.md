@@ -30,7 +30,8 @@ port, and `ANYHTTP_ASIO` (0) and `ANYHTTP_COROSIO` (1) are still in `anyhttp/con
 outside that tests them. Corosio's TLS needs OpenSSL, so every tree is on OpenSSL (3.5+).
 `build-gcc/` builds capy and corosio against libstdc++ too, but GCC is pickier about coroutine
 expressions than clang, so keep a `co_await` out of any larger expression. `scripts/bench.sh`
-runs the server of `build-release/` under h2load (`-P` for plaintext, `-t` for server threads).
+runs the server of `build-release/` under h2load, on Corosio's event loop and on Asio's
+(`server --loop asio`); `-P` is for plaintext, `-t` for server threads.
 
 `build-on-asio/` (`-DANYHTTP_TEST_ASIO_LOOP=ON`) runs every test on an io_context of Asio's,
 through the bridge in `include/anyhttp/ext/asio/`; CI does that under ASAN and multithreaded TSAN.
