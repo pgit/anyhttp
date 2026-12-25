@@ -182,12 +182,12 @@ foreach (option TESTS EXAMPLES BENCH)
 endforeach()
 FetchContent_Declare(capy
     GIT_REPOSITORY https://github.com/cppalliance/capy.git
-    GIT_TAG 41298876bbe8f520ede7f9f7170ff239a92d8b72
+    GIT_TAG 3add27b11667097506c2fcdccf983136282a8bc2
     EXCLUDE_FROM_ALL)
 include(cmake/http.cmake)
 FetchContent_Declare(corosio
     GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-    GIT_TAG c54007a0e6f075d73bdd65772ffe2b9aba614ff4
+    GIT_TAG cb2445182ce848bc436d6a47a49758a47899af1d
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(capy http corosio)
 anyhttp_add_http()
