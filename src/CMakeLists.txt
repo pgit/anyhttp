@@ -71,6 +71,7 @@ target_link_libraries(server PRIVATE Boost::program_options)
 add_executable(client)
 target_sources(client PRIVATE "apps/client_main.cpp")
 target_link_libraries(client PRIVATE anyhttp)
+target_link_libraries(client PRIVATE Boost::program_options)
 
 #
 # corosio_issue_reactor_uaf: the reactor's use-after-free with several threads, standalone (fixed
