@@ -1,4 +1,5 @@
 #include "hq_interop.hpp"
+#include "quic_echo.hpp"
 
 #include "anyhttp/ext/asio/executor.hpp"
 #include "anyhttp/file_handler.hpp"
@@ -297,6 +298,7 @@ static int serve(Config config)
          auto& server = servers.emplace_back(std::in_place, Loop::executor(context), config.server);
          server->on_request(handle_request);
          hq::serve(*server, handle_request);
+         quic_echo::serve(*server);
          if (config.server.port == 0) // the others join the port the first one got
             config.server.port = server->local_endpoint().port();
       }
