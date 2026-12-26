@@ -74,13 +74,13 @@ int Http3Application::on_ready()
    settings.qpack_blocked_streams = 100;
 
    //
-   // Only announced to the peer: nghttp3 does not enforce it, see Http3Stream::on_header(). The
-   // setting goes out either way, as nghttp3 always writes it into its SETTINGS frame. Leaving it
-   // at the default would announce an unlimited header section, and take four more bytes to do so.
+   // settings.max_field_section_size stays at its default, unlimited: since 1.20, nghttp3 enforces
+   // what it announces, and resets the stream the moment a field crosses the limit, before anything
+   // here can answer with 431 (or fail a client's get_response() with errors::header_limit). So
+   // Http3Stream::on_header() counts the section itself, as both HTTP/2 backends do. The price is
+   // that the peer is not told about the limit, nghttp3 having only the one value for both.
    // * https://datatracker.ietf.org/doc/html/rfc9114#section-4.2.2
    //
-   settings.max_field_section_size = max_header_size_;
-
    if (is_server)
    {
       if (auto rv = nghttp3_conn_server_new(&h3_, &h3cb, &settings, nullptr, this); rv != 0)

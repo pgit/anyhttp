@@ -119,7 +119,7 @@ struct Config
     * answered with 431 (Request Header Fields Too Large) and never reaches the request handler.
     * HTTP/1.1 counts the request line and header lines as received, and closes the connection
     * after the 431 response. HTTP/2 and HTTP/3 count each field as its name and value plus 32
-    * bytes (pseudo-headers included) and announce the limit to the client in their SETTINGS.
+    * bytes (pseudo-headers included). The limit is not announced to the client in their SETTINGS.
     *
     * Fields beyond the limit are not stored, so this bounds the memory a request can take up with
     * its headers. A single field is also limited by the protocol libraries: 64 KiB for HTTP/2 and
