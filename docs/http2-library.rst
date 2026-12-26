@@ -24,7 +24,7 @@ frames, bodies taken by reference, and flow control credit extended by hand.
      - ``src/h2v2/``, ``include/anyhttp/h2v2/``
 
 This is a choice when a build is configured, not at runtime, because the two cannot share a process:
-version 2 installs as its own package but still exports nine of version 1's symbol names, among them
+version 2 installs as its own package but still exports eight of version 1's symbol names, among them
 the four ``nghttp2_rcbuf_*`` whose structs differ. A build links one or the other, and compiles only
 the backend directory that goes with it.
 
@@ -38,7 +38,7 @@ behavior wherever the two libraries leave anyhttp the choice. Where they do not:
 * The ``ALTSVC`` frame is gone. An alternative service still arrives as a response header field, which
   is how a server sends one anyway, see :doc:`alt-svc`.
 
-Version 2 has had no release yet, so a build pins a commit of it.
+Version 2 is still at 0.x and its API changes between releases. The devcontainer has 0.3.0.
 
 What ``h2v2/`` has that ``h2/`` has no counterpart for is its write mode, because version 2 takes an
 outgoing body by reference where version 1 copied it. nghttp2 keeps reading from the vector it was

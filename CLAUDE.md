@@ -294,8 +294,8 @@ which shows only at link time. `anyhttp/net.hpp` and `src/net.cpp` open
 `anyhttp::inline corosio::io`.
 
 **One nghttp2 per process.** Version 2 installs as its own package (`<nghttp2v2/nghttp2.h>`,
-`libnghttp2v2`), but still exports nine of version 1's symbol names -- `nghttp2_strerror`,
-`nghttp2_http2_strerror`, `nghttp2_check_header_name`/`_value`, `nghttp2_check_authority` and the
+`libnghttp2v2`), but still exports eight of version 1's symbol names -- `nghttp2_strerror`,
+`nghttp2_http2_strerror`, `nghttp2_check_authority`, `nghttp2_check_path` and the
 four `nghttp2_rcbuf_*`, whose struct layouts differ between the two. So a binary links one or the
 other, never both, which is why `H2_LIBRARY` is a build-time choice and `h2v2/` a separate
 directory rather than a second backend alongside `h2/`. Both headers also use the `NGHTTP2_H`
