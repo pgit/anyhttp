@@ -676,7 +676,19 @@ TEST_P(QuicStreams, WHEN_the_name_given_is_not_the_certificates_THEN_connect_fai
    run([&]() -> Task<void> {
       auto [ec, connection] = co_await quic::connect(
          context.get_executor(), {server->local_endpoint()}, "anyhttp.example", client_config());
-      EXPECT_TRUE(ec);
+      EXPECT_THAT(ec.message(), HasSubstr("hostname mismatch"));
+      EXPECT_FALSE(connection);
+   }());
+}
+
+TEST_P(QuicStreams, WHEN_server_does_not_know_the_protocol_THEN_connect_fails_with_its_alert)
+{
+   run([&]() -> Task<void> {
+      auto config = client_config();
+      config.alpn = "unheard-of";
+      auto [ec, connection] = co_await quic::connect(
+         context.get_executor(), {server->local_endpoint()}, "localhost", config);
+      EXPECT_THAT(ec.message(), HasSubstr("no application protocol"));
       EXPECT_FALSE(connection);
    }());
 }

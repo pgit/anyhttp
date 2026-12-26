@@ -150,6 +150,9 @@ public:
    auto wait_ready() { return ready_.wait(); }
    bool ready() const noexcept { return application_ready(); }
 
+   /// Why the connection ended before it was ready().
+   error_code connect_error() const;
+
 protected:
    int handle_error(int rv) override;
    int send_datagrams(const ngtcp2_path& path, std::span<const uint8_t> data,
@@ -160,6 +163,7 @@ private:
    int on_read(std::span<const uint8_t> data);
    void close();
    void signal_ready();
+   long verify_result() const;
 
 private:
    UdpSocket socket_;
@@ -386,15 +390,44 @@ void QuicClientSession::signal_ready() { ready_.set(); }
 
 int QuicClientSession::handle_error(int /*rv*/)
 {
-   // X509_V_ERR_INVALID_CALL: the handshake never got as far as verifying anything. Without
-   // verification there is a result all the same, but nothing was decided by it.
-   if (ssl_ && SSL_get_verify_mode(ssl_) != SSL_VERIFY_NONE)
-      if (auto result = SSL_get_verify_result(ssl_);
-          result != X509_V_OK && result != X509_V_ERR_INVALID_CALL)
-         mlogw("server certificate: {}", X509_verify_cert_error_string(result));
+   if (auto result = verify_result(); result != X509_V_OK)
+      mlogw("{}", tls_verify_error(result).message());
 
    close();
    return -1;
+}
+
+/// What the certificate was refused for, or X509_V_OK if it wasn't.
+long QuicClientSession::verify_result() const
+{
+   // X509_V_ERR_INVALID_CALL: the handshake never got as far as verifying anything. Without
+   // verification there is a result all the same, but nothing was decided by it.
+   if (!ssl_ || SSL_get_verify_mode(ssl_) == SSL_VERIFY_NONE)
+      return X509_V_OK;
+   const long result = SSL_get_verify_result(ssl_);
+   return result == X509_V_ERR_INVALID_CALL ? X509_V_OK : result;
+}
+
+//
+// The certificate comes first, as the alert we send for a bad one says less. Other than that, it is
+// an alert of the server's (no_application_protocol, for an ALPN it does not know) or of our own.
+// QUIC has them as the transport errors 0x100 to 0x1ff (RFC 9001, section 4.8).
+//
+error_code QuicClientSession::connect_error() const
+{
+   if (auto result = verify_result(); result != X509_V_OK)
+      return tls_verify_error(result);
+
+   if (last_error_.type == NGTCP2_CCERR_TYPE_IDLE_CLOSE)
+      return make_error_code(errc::timed_out);
+
+   const ngtcp2_ccerr* received = conn_ ? ngtcp2_conn_get_ccerr2(conn_) : nullptr;
+   for (const auto* error : {received, &last_error_})
+      if (error && error->type == NGTCP2_CCERR_TYPE_TRANSPORT &&
+          (error->error_code & ~uint64_t{0xff}) == NGTCP2_CRYPTO_ERROR)
+         return tls_alert_error(static_cast<uint8_t>(error->error_code));
+
+   return make_error_code(errc::connection_refused);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -538,7 +571,8 @@ Task<std::shared_ptr<QuicSession>> async_connect(IoBackend backend,
       co_await session->background().join();
       if (ec)
          throw_error(ec);
-      logi("[{}] connecting to {} failed", session->log_prefix(), endpoint);
+      failed = session->connect_error();
+      logi("[{}] connecting to {} failed: {}", session->log_prefix(), endpoint, failed.message());
    }
 
    throw_error(failed);

@@ -120,7 +120,41 @@ void write_keylog_line(const SSL* ssl, const char* line)
    }
 }
 
+// -------------------------------------------------------------------------------------------------
+
+class VerifyCategory : public std::error_category
+{
+public:
+   const char* name() const noexcept override { return "anyhttp.tls.verify"; }
+   std::string message(int result) const override
+   {
+      return std::format("server certificate: {}", X509_verify_cert_error_string(result));
+   }
+};
+
+class AlertCategory : public std::error_category
+{
+public:
+   const char* name() const noexcept override { return "anyhttp.tls.alert"; }
+   std::string message(int alert) const override
+   {
+      return std::format("TLS alert {}: {}", alert, SSL_alert_desc_string_long(alert));
+   }
+};
+
 } // namespace
+
+std::error_code tls_verify_error(long result)
+{
+   static const VerifyCategory category;
+   return {static_cast<int>(result), category};
+}
+
+std::error_code tls_alert_error(uint8_t alert)
+{
+   static const AlertCategory category;
+   return {alert, category};
+}
 
 // -------------------------------------------------------------------------------------------------
 
