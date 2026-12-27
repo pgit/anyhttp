@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace anyhttp::quic
@@ -224,7 +225,7 @@ protected:
    // What the protocol on top decides.
    //
    /// The stream failed or closed early; fail whatever else the protocol has pending.
-   virtual void on_failed(error_code ec) { (void)ec; }
+   virtual void on_failed(error_code ec) { std::ignore = ec; }
    /// There is something new to send: tell the scheduler (and wake the write loop).
    virtual void on_writable() = 0;
    /// Cuts the outgoing body short with RESET_STREAM and marks it dead, completing nothing: what

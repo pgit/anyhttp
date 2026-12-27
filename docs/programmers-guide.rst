@@ -533,7 +533,14 @@ connection comes from, and the client where it goes.
 :cpp:struct:`quic::Config` has the flow control limits and how writes reach the stack, and
 :src:`docs/quic-streams-plan.md` has how all this came about. A complete protocol on top of it is
 in :src:`src/apps/hq_interop.hpp`: ``hq-interop``, the HTTP/0.9 of the QUIC interop tests, which
-hands its requests to the same handler as the other versions of HTTP.
+hands its requests to the same handler as the other versions of HTTP. The ``server`` program
+serves it, and ``echo`` as well (:src:`src/apps/quic_echo.hpp`), which sends every stream back as it
+comes in. ``client --quic`` is a client for both: it sends its standard input and the FIN, and writes
+what comes back to its standard output.
+
+.. code-block:: sh
+
+   echo blah | build/src/client --quic echo --cafile pki/out/root.pem 127.0.0.1:8080
 
 Deploying the programs
 ----------------------

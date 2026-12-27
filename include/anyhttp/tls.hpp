@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <system_error>
 
 struct ssl_st;
 struct ssl_ctx_st;
@@ -32,6 +33,13 @@ void tls_load_trusted_cas(ssl_ctx_st* ctx, const std::string& ca_file);
  * SNI as well, which is for host names only. Returns whether that worked out.
  */
 bool tls_set_peer_name(ssl_st* ssl, const std::string& host);
+
+/// Why a certificate was not accepted, as an error code: \p result is an \c X509_V_ERR_* of
+/// \c SSL_get_verify_result(), and the message what the TLS library has to say about it.
+std::error_code tls_verify_error(long result);
+
+/// The TLS alert that ended a handshake, as an error code.
+std::error_code tls_alert_error(uint8_t alert);
 
 /**
  * Makes every handshake on \p ctx append its secrets to \p file, in the NSS key log format that

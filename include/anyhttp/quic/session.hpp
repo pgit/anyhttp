@@ -25,6 +25,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -250,8 +251,8 @@ protected:
    /// The application is up and streams can flow.
    virtual void on_application_ready() {}
    /// A connection ID was minted for / retired from this connection (the server's demux table).
-   virtual void on_new_cid(const ngtcp2_cid& cid) { (void)cid; }
-   virtual void on_remove_cid(const ngtcp2_cid& cid) { (void)cid; }
+   virtual void on_new_cid(const ngtcp2_cid& cid) { std::ignore = cid; }
+   virtual void on_remove_cid(const ngtcp2_cid& cid) { std::ignore = cid; }
 
    static ngtcp2_ssize write_pkt_cb(ngtcp2_conn*, ngtcp2_path* path, ngtcp2_pkt_info* pi,
                                     uint8_t* dest, size_t destlen, ngtcp2_tstamp ts,

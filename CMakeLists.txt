@@ -203,7 +203,7 @@ endif()
 # HTTP/2: nghttp2 version 1 (default) or version 2, selected with H2_LIBRARY.
 #
 # Version 2 is a complete rewrite with an API much closer to nghttp3's. It is a separate package
-# -- <nghttp2v2/nghttp2.h>, -lnghttp2v2 -- but it still exports nine of version 1's symbol names,
+# -- <nghttp2v2/nghttp2.h>, -lnghttp2v2 -- but it still exports eight of version 1's symbol names,
 # among them the four nghttp2_rcbuf_* whose struct layouts differ, so the two cannot be linked into
 # one binary. Hence a build-time choice and a tree of its own, build-h2v2/, rather than two
 # backends side by side. Both implement Protocol::http2; which one a tree uses is invisible above

@@ -11,6 +11,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <tuple>
 
 namespace anyhttp::quic
 {
@@ -58,7 +59,7 @@ public:
    virtual std::shared_ptr<QuicStream> make_stream(int64_t id) = 0;
 
    /// The connection is over, or being torn down: nothing more will happen on it.
-   virtual void on_closed(error_code ec) { (void)ec; }
+   virtual void on_closed(error_code ec) { std::ignore = ec; }
 
    //
    // ngtcp2's stream callbacks, see ngtcp2_callbacks. Of the two about STOP_SENDING,
@@ -67,7 +68,7 @@ public:
    //
    virtual int stream_open(int64_t id)
    {
-      (void)id;
+      std::ignore = id;
       return 0;
    }
    virtual int recv_stream_data(int64_t id, std::span<const uint8_t> data, bool fin) = 0;
@@ -77,8 +78,8 @@ public:
    virtual int stream_stop_sending(int64_t id, uint64_t app_error_code) = 0;
    virtual int recv_stop_sending(int64_t id, uint64_t app_error_code)
    {
-      (void)id;
-      (void)app_error_code;
+      std::ignore = id;
+      std::ignore = app_error_code;
       return 0;
    }
    virtual int extend_max_stream_data(int64_t id) = 0;
@@ -87,7 +88,7 @@ public:
    /// start of the connection -- as its MAX_STREAMS raises the limit.
    virtual int extend_max_local_streams_bidi(uint64_t max_streams)
    {
-      (void)max_streams;
+      std::ignore = max_streams;
       return 0;
    }
 

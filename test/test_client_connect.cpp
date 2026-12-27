@@ -203,13 +203,12 @@ protected:
       return result;
    }
 
-   /// HTTP/3 fails with what QUIC closes the connection with, TLS over TCP with what TLS says.
-   void expect_failure(const error_code& ec)
+   /// HTTP/3 says why it does not accept a certificate, TLS over TCP only that it doesn't.
+   void expect_failure(const error_code& ec, std::string_view reason = "")
    {
+      EXPECT_TRUE(ec);
       if (GetParam() == anyhttp::Protocol::h3)
-         EXPECT_EQ(ec, errc::connection_refused);
-      else
-         EXPECT_TRUE(ec);
+         EXPECT_THAT(ec.message(), HasSubstr(reason));
    }
 
    static Task<void> connect(ClientTls* self, error_code& result)
@@ -314,7 +313,7 @@ INSTANTIATE_TEST_SUITE_P(ClientTlsDefaultTrust, ClientTlsDefaultTrust, all_proto
 
 TEST_P(ClientTlsDefaultTrust, WHEN_issuer_is_not_trusted_THEN_connect_fails)
 {
-   expect_failure(connect());
+   expect_failure(connect(), "unable to get local issuer certificate");
    EXPECT_FALSE(protocol);
 }
 

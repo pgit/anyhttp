@@ -57,7 +57,9 @@ struct ClientConfig
 // Throws if it doesn't get there: with what ended the wait if the caller cancelled it, which also
 // closes the connection, and otherwise with what the last attempt failed with. That is what the
 // system reported if the socket could not be set up (errc::address_not_available, say, for a
-// local address that is not this host's), and errc::connection_refused if it could. Without an
+// local address that is not this host's). If it could, that is why the server's certificate was not
+// accepted or the TLS alert that ended the handshake (see anyhttp/tls.hpp), errc::timed_out if there
+// was no answer, and errc::connection_refused for anything else. Without an
 // endpoint of the local address's family, it is errc::address_family_not_supported, and with
 // a local address that is not an address at all, errc::invalid_argument.
 //

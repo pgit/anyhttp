@@ -2,7 +2,7 @@
 # https://github.com/microsoft/vscode-dev-containers/tree/main/containers/debian
 # https://github.com/pgit/cpp-devcontainer
 #
-FROM docker.io/psedoc/cpp-devcontainer:0.33
+FROM docker.io/psedoc/cpp-devcontainer:0.34
 
 #
 # GDB libc++ pretty printer (works for string, but not for map with llvm-18)
@@ -66,7 +66,7 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive && \
 # With debian trixie, we now have OpenSSL 3 with QUIC support. Whether or not that is any good,
 # seems to be up for debate: https://www.haproxy.com/blog/state-of-ssl-stacks
 #
-ARG AWS_LC_VERSION=v5.16.0
+ARG AWS_LC_VERSION=v5.19.0
 RUN git clone --depth 1 -b ${AWS_LC_VERSION} https://github.com/aws/aws-lc && \
     cd aws-lc && \
     cmake -B build \
@@ -80,7 +80,7 @@ RUN git clone --depth 1 -b ${AWS_LC_VERSION} https://github.com/aws/aws-lc && \
     cd .. && \
     rm -rf aws-lc
 
-ARG NGHTTP3_VERSION=v1.19.0
+ARG NGHTTP3_VERSION=v1.20.0
 RUN git clone --recursive --depth 1 --branch ${NGHTTP3_VERSION} https://github.com/ngtcp2/nghttp3 && \
     cd nghttp3 && \
     autoreconf -i && \
@@ -108,7 +108,7 @@ RUN git clone --recursive --depth 1 --branch ${NGHTTP3_VERSION} https://github.c
 # The OpenSSL backend is '--with-openssl' (there is no '--with-ossl'). It is on by default when
 # OpenSSL is found; requesting it makes configure fail instead of silently leaving it out.
 #
-ARG NGTCP2_VERSION=v1.26.0
+ARG NGTCP2_VERSION=v1.27.0
 RUN git clone --recursive --depth 1 --branch ${NGTCP2_VERSION} https://github.com/ngtcp2/ngtcp2 && \
     cd ngtcp2 && \
     sed -i 's/^#include <span>$/&\n#include <functional>/' tests/munit/munitxx.h && \
@@ -145,7 +145,7 @@ RUN git clone --depth 1 -b ${LIBBPF_VERSION} https://github.com/libbpf/libbpf &&
 # CC=clang: the eBPF program for --with-libbpf is compiled with '$(CC) -target bpf', which GCC
 # does not understand.
 #
-ARG NGHTTP2_VERSION=v1.71.0
+ARG NGHTTP2_VERSION=v1.72.0
 RUN git clone --recursive --depth 1 --branch ${NGHTTP2_VERSION} https://github.com/nghttp2/nghttp2.git && \
     cd nghttp2 && \
     autoreconf -i && \
@@ -163,8 +163,8 @@ RUN git clone --recursive --depth 1 --branch ${NGHTTP2_VERSION} https://github.c
 #
 # It is a separate package all the way down -- <nghttp2v2/nghttp2.h>, libnghttp2v2.so,
 # libnghttp2v2.pc -- so it coexists with v1 in /usr/local. The C symbols are still named
-# nghttp2_*, though, and nine of them collide with v1 (nghttp2_strerror, nghttp2_http2_strerror,
-# nghttp2_check_header_name/_value, nghttp2_check_authority and the four nghttp2_rcbuf_*), so the
+# nghttp2_*, though, and eight of them collide with v1 (nghttp2_strerror, nghttp2_http2_strerror,
+# nghttp2_check_authority, nghttp2_check_path and the four nghttp2_rcbuf_*), so the
 # two cannot be linked into one binary: which one a build uses is a compile-time decision.
 #
 # 'make -C lib install', not 'make install': the latter also installs doc/'s nghttp.1, nghttpd.1,
@@ -178,7 +178,7 @@ RUN git clone --recursive --depth 1 --branch ${NGHTTP2_VERSION} https://github.c
 # Of the submodules, lib/sfparse is part of the library and tests/munit is what 'make check'
 # needs; urlparse and neverbleed belong to the applications, mruby to nghttpx only.
 #
-ARG NGHTTP2_V2_VERSION=v0.2.0
+ARG NGHTTP2_V2_VERSION=v0.3.0
 RUN git clone --depth 1 --branch ${NGHTTP2_V2_VERSION} https://github.com/nghttp2/nghttp2-v2.git && \
     cd nghttp2-v2 && \
     git submodule update --init --recursive lib/sfparse tests/munit third-party/urlparse \
